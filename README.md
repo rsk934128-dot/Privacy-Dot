@@ -1,11 +1,104 @@
 <div align="center">
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+<img src="docs/images/app_icon.png" alt="Privacy Dot Logo" width="96" />
 
-  <h1>Built with AI Studio</h2>
+# Privacy Dot — ক্যামেরা ও মাইক্রোফোন ইন্ডিকেটর লাইট
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+**Bringing Android 12+ style Camera & Microphone LED privacy indicators to older Android devices (Android 7.0+ / API 24+).**
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+পুরাতন অ্যান্ড্রয়েড ফোনে কোনো অ্যাপ ক্যামেরা বা মাইক্রোফোন চালু করলেই স্ক্রিনের কোণায় জ্বলজ্বলে LED ইন্ডিকেটর লাইট দেখুন এবং হিস্ট্রি সংরক্ষণ করুন।
+
+![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
+![Min SDK](https://img.shields.io/badge/Min%20SDK-24%20(Android%207.0)-00E676?style=for-the-badge&logo=android&logoColor=061018)
+![Privacy First](https://img.shields.io/badge/100%25%20Offline-Zero%20Cloud%20Tracking-FF9100?style=for-the-badge)
 
 </div>
+
+---
+
+<p align="center">
+  <img src="docs/images/hero_banner.jpg" alt="Privacy Dot Hero Banner" width="100%" />
+</p>
+
+## ✨ কেন ব্যবহার করবেন? (Why Privacy Dot?)
+
+নতুন অ্যান্ড্রয়েড ফোনে (Android 12+) ক্যামেরা বা মাইক্রোফোন চালু হলে স্ক্রিনের উপরে সবুজ বা কমলা ডট দেখা যায়—কিন্তু পুরাতন মোবাইলগুলোতে (Android 7–11) এই ফিচারটি নেই। **Privacy Dot** সেই একই রিয়েল-টাইম প্রাইভেসি ইন্ডিকেটর লাইট আপনার পুরাতন ফোনেও যুক্ত করে।
+
+- **🟢 রিয়েল-টাইম ক্যামেরা লাইট (`CameraManager.AvailabilityCallback`):** যেকোনো অ্যাপ ক্যামেরা খুললেই সাথে সাথে সবুজ LED লাইট জ্বলে ওঠে।
+- **🟠 রিয়েল-টাইম মাইক্রোফোন লাইট (`AudioManager.AudioRecordingCallback`):** কল, ভয়েস মেসেজ বা ব্যাকগ্রাউন্ড রেকর্ডার মাইক ব্যবহার করলেই কমলা LED লাইট দেখায়।
+- **📱 সব অ্যাপের উপরে ডিসপ্লে (`AccessibilityService` Overlay):** কোনো `SYSTEM_ALERT_WINDOW` বা ভারী ব্যাকগ্রাউন্ড কনটেন্ট রিডিং ছাড়াই সরাসরি সিস্টেম ওভারলে-তে লাইট প্রদর্শন করে (`canRetrieveWindowContent="false"`)।
+- **🔔 ভাইব্রেশন অ্যালার্ট ও অ্যাক্সেস হিস্ট্রি:** কোন অ্যাপ কখন এবং কতক্ষণ ক্যামেরা বা মাইক্রোফোন ব্যবহার করেছে তা সম্পূর্ণ অফলাইনে **Room Database**-এ সংরক্ষণ করে।
+- **🌐 বাংলা ও English সাপোর্ট:** অ্যাপের ভেতর থেকে ১ ট্যাপেই **বাংলা / EN** ভাষা পরিবর্তন করা যায়।
+
+---
+
+## 📸 অ্যাপ প্রিভিউ (Visual Showcase)
+
+### লাইভ মনিটর ও হার্ডওয়্যার টেস্ট ল্যাব
+<p align="center">
+  <img src="docs/images/monitor_showcase.jpg" alt="Privacy Dot Monitor Dashboard and Corner Indicator" width="90%" />
+</p>
+
+- **সার্ভিস স্ট্যাটাস কার্ড:** ১ ট্যাপে Android Accessibility Settings খুলে সার্ভিস চালু করার গাইড।
+- **লাইভ সেন্সর টাইলস:** ক্যামেরা ও মাইক্রোফোনের তাৎক্ষণিক অবস্থা (`ACTIVE` / `SAFE`)।
+- **লাইভ লাইট টেস্ট ল্যাব:** কোনো পারমিশন ছাড়াই LED প্রিভিউ টেস্ট অথবা আসল `Camera2` / `AudioRecord` প্রোব চালিয়ে পরীক্ষা করার সুবিধা।
+
+### ৩টি কাস্টম ইন্ডিকেটর স্টাইল ও অবস্থান
+<p align="center">
+  <img src="docs/images/styles_showcase.jpg" alt="Privacy Dot Indicator Styles - Dot, Pill, and Pulse Ring" width="90%" />
+</p>
+
+| স্টাইল (Style) | বিবরণ (Description) |
+| :--- | :--- |
+| **গোল ডট (Classic Dot)** | হালকা রেডিয়াল গ্লোসহ মিনিমালিস্ট বৃত্তাকার LED ডট |
+| **আইকন পিল (Icon Pill)** | ক্যামেরা ও মাইক্রোফোন আইকনসহ ডার্ক ক্যাপসুল পিল |
+| **পালস রিং (Pulse Ring)** | অ্যানিমেটেড কনসেন্ট্রিক রাডার রিং ইন্ডিকেটর |
+
+এছাড়া **কাস্টমাইজ** স্ক্রিন থেকে ডটের আকার (`8dp – 28dp`), স্ক্রিনের ৫টি অবস্থান (Top Right, Top Left, Top Center, Bottom Right, Bottom Left), X/Y অফসেট, উজ্জ্বলতা (Opacity), এবং পছন্দমতো রঙ বেছে নেওয়া যায়।
+
+---
+
+## 🛠️ প্রযুক্তিগত কাঠামো (Tech Stack & Architecture)
+
+| লেয়ার (Layer) | প্রযুক্তি (Technology) |
+| :--- | :--- |
+| **UI & Design** | Jetpack Compose, Material 3, Custom Canvas LED Overlay (`IndicatorOverlayView`) |
+| **Typography** | Bundled Google Fonts (`Space Grotesk`, `Plus Jakarta Sans`, `JetBrains Mono`) |
+| **Hardware Monitoring** | `CameraManager.AvailabilityCallback` + `AudioManager.AudioRecordingCallback` |
+| **System Overlay** | `AccessibilityService` (`TYPE_ACCESSIBILITY_OVERLAY`, zero screen-content reading) |
+| **Local Persistence** | Room Database (`AccessLogDao`, `AppDatabase`) & Jetpack DataStore Preferences |
+| **Architecture** | MVVM (`PrivacyDotViewModel` + `StateFlow` + Repository Pattern) |
+
+---
+
+## 🚀 কীভাবে ব্যবহার ও বিল্ড করবেন (Setup & Build)
+
+### ১. প্রোজেক্ট বিল্ড করুন
+```bash
+./gradlew assembleDebug
+```
+
+### ২. GitHub থেকে অটোমেটিক APK রিলিজ করুন (GitHub Actions)
+এই রিপোজিটরিতে `.github/workflows/release-apk.yml` যুক্ত করা আছে, যা স্বয়ংক্রিয়ভাবে APK তৈরি করে **GitHub Releases** এবং **Actions Artifacts**-এ আপলোড করে:
+
+1. **ম্যানুয়াল রিলিজ (সবচেয়ে সহজ):** GitHub-এ **Actions → Build & Release Android APK → Run workflow** চাপুন এবং `release_tag` ঘরে `v1.0.0` লিখে রান করুন।
+2. **ট্যাগ পুশ করে রিলিজ:**
+   ```bash
+   git tag v1.0.0
+   git push origin v1.0.0
+   ```
+3. **অপশনাল Signed Release APK:** আপনি চাইলে GitHub Repository **Settings → Secrets and variables → Actions**-এ `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, এবং `KEY_PASSWORD` যোগ করলে ওয়ার্কফ্লো স্বয়ংক্রিয়ভাবে Signed Release APK তৈরি করবে; আর সেট না থাকলে সরাসরি ইনস্টলযোগ্য APK তৈরি হবে।
+
+### ৩. ফোনে ব্যবহারের নিয়ম
+1. রিলিজ থেকে `.apk` ফাইলটি ডাউনলোড করে ইনস্টল করুন ও অ্যাপটি ওপেন করুন।
+2. **"সার্ভিস চালু করুন"** (Enable Service) বাটনে ট্যাপ করে Android **Accessibility Settings** থেকে **Privacy Dot Indicator** অন করুন।
+3. **লাইভ লাইট টেস্ট** দিয়ে এখনই স্ক্রিনের কোণায় লাইট পরীক্ষা করুন এবং **কাস্টমাইজ** ট্যাব থেকে আপনার ফোনের নচ বা পাঞ্চ-হোল অনুযায়ী ডটের অবস্থান ঠিক করে নিন।
+
+---
+
+## 🔒 প্রাইভেসি প্রতিশ্রুতি (Privacy Guarantee)
+
+- এই অ্যাপটি **কোনো ইন্টারনেট পারমিশন ব্যবহার করে না** — আপনার কোনো তথ্যই ক্লাউডে পাঠানো হয় না।
+- `AccessibilityService`-এ `android:canRetrieveWindowContent="false"` সেট করা আছে, তাই এটি কখনোই স্ক্রিনের লেখা বা পাসওয়ার্ড পড়ে না।
+- ক্যামেরা বা মাইক্রোফোন ব্যবহারের সব হিস্ট্রি শুধুমাত্র আপনার ফোনের লোকাল স্টোরেজেই সংরক্ষিত থাকে।

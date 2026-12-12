@@ -1,0 +1,686 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.example.data.IndicatorSettings
+import com.example.monitor.PrivacyMonitorState
+import com.example.ui.strings.AppStrings
+
+@Composable
+fun MonitorScreen(
+  strings: AppStrings,
+  settings: IndicatorSettings,
+  monitorState: PrivacyMonitorState,
+  isAccessibilityEnabled: Boolean,
+  isProbingHardware: Boolean,
+  onToggleMaster: (Boolean) -> Unit,
+  onToggleCamera: (Boolean) -> Unit,
+  onToggleMic: (Boolean) -> Unit,
+  onToggleVibrate: (Boolean) -> Unit,
+  onToggleLogHistory: (Boolean) -> Unit,
+  onPreviewLed: (camera: Boolean, mic: Boolean) -> Unit,
+  onRunRealCameraProbe: () -> Unit,
+  onRunRealMicProbe: () -> Unit,
+  onPermissionDeniedFallback: (camera: Boolean, mic: Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  var showGuideDialog by remember { mutableStateOf(false) }
+
+  val cameraPermLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      if (granted) {
+        onRunRealCameraProbe()
+      } else {
+        onPermissionDeniedFallback(true, false)
+      }
+    }
+
+  val micPermLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      if (granted) {
+        onRunRealMicProbe()
+      } else {
+        onPermissionDeniedFallback(false, true)
+      }
+    }
+
+  val cameraActive = monitorState.isCameraActive || monitorState.isTestCameraActive
+  val micActive = monitorState.isMicActive || monitorState.isTestMicActive
+
+  Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    LazyColumn(
+      modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
+      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      // 1. Hero Service Status Card
+      item {
+        ServiceHeroCard(
+          strings = strings,
+          isAccessibilityEnabled = isAccessibilityEnabled,
+          masterEnabled = settings.masterEnabled,
+          onOpenAccessibilitySettings = {
+            val intent =
+              Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+            context.startActivity(intent)
+          },
+          onShowGuide = { showGuideDialog = true },
+        )
+      }
+
+      // 2. Live Camera & Microphone Hardware Status Tiles
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          SensorStatusTile(
+            title = strings.cameraLabel,
+            active = cameraActive,
+            paused = !settings.masterEnabled || !settings.cameraEnabled,
+            activeText = strings.activeNow,
+            idleText = strings.idleNow,
+            pausedText = strings.pausedLabel,
+            ledColor = Color(settings.cameraColorHex),
+            icon = Icons.Filled.CameraAlt,
+            modifier = Modifier.weight(1f).testTag("camera_status_tile"),
+          )
+          SensorStatusTile(
+            title = strings.micLabel,
+            active = micActive,
+            paused = !settings.masterEnabled || !settings.micEnabled,
+            activeText = strings.activeNow,
+            idleText = strings.idleNow,
+            pausedText = strings.pausedLabel,
+            ledColor = Color(settings.micColorHex),
+            icon = Icons.Filled.Mic,
+            modifier = Modifier.weight(1f).testTag("mic_status_tile"),
+          )
+        }
+      }
+
+      // 3. Live LED Test Lab
+      item {
+        Card(
+          shape = RoundedCornerShape(22.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Box(
+                modifier =
+                  Modifier.size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.tertiaryContainer),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Sensors,
+                  contentDescription = strings.testLabTitle,
+                  tint = MaterialTheme.colorScheme.tertiary,
+                )
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = strings.testLabTitle,
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = strings.testLabSubtitle,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+
+            if (isProbingHardware) {
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                  text = strings.testingHardware,
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+                LinearProgressIndicator(
+                  modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50))
+                )
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              FilledTonalButton(
+                onClick = { onPreviewLed(true, false) },
+                modifier =
+                  Modifier.weight(1f).minimumInteractiveComponentSize().testTag("test_cam_led_btn"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                colors =
+                  ButtonDefaults.filledTonalButtonColors(
+                    containerColor = Color(settings.cameraColorHex).copy(alpha = 0.16f),
+                    contentColor = Color(settings.cameraColorHex),
+                  ),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.PlayArrow,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(strings.previewCamLed, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+              }
+
+              FilledTonalButton(
+                onClick = { onPreviewLed(false, true) },
+                modifier =
+                  Modifier.weight(1f).minimumInteractiveComponentSize().testTag("test_mic_led_btn"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                colors =
+                  ButtonDefaults.filledTonalButtonColors(
+                    containerColor = Color(settings.micColorHex).copy(alpha = 0.16f),
+                    contentColor = Color(settings.micColorHex),
+                  ),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.PlayArrow,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(strings.previewMicLed, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+              }
+
+              FilledTonalButton(
+                onClick = { onPreviewLed(true, true) },
+                modifier =
+                  Modifier.weight(1f).minimumInteractiveComponentSize().testTag("test_both_led_btn"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+              ) {
+                Text(strings.previewBothLed, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              OutlinedButton(
+                onClick = {
+                  val granted =
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                      PackageManager.PERMISSION_GRANTED
+                  if (granted) onRunRealCameraProbe()
+                  else cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                },
+                enabled = !isProbingHardware,
+                modifier =
+                  Modifier.weight(1f).minimumInteractiveComponentSize().testTag("probe_real_cam_btn"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.CameraAlt,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(strings.realCameraTest, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+              }
+
+              OutlinedButton(
+                onClick = {
+                  val granted =
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                      PackageManager.PERMISSION_GRANTED
+                  if (granted) onRunRealMicProbe()
+                  else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                },
+                enabled = !isProbingHardware,
+                modifier =
+                  Modifier.weight(1f).minimumInteractiveComponentSize().testTag("probe_real_mic_btn"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Mic,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(strings.realMicTest, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+              }
+            }
+          }
+        }
+      }
+
+      // 4. Core Switches & Preferences
+      item {
+        Card(
+          shape = RoundedCornerShape(22.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            SettingToggleRow(
+              icon = Icons.Filled.PowerSettingsNew,
+              iconTint = MaterialTheme.colorScheme.primary,
+              title = strings.masterSwitchTitle,
+              subtitle = strings.masterSwitchDesc,
+              checked = settings.masterEnabled,
+              onCheckedChange = onToggleMaster,
+              testTag = "master_switch",
+            )
+            SettingToggleRow(
+              icon = Icons.Filled.CameraAlt,
+              iconTint = Color(settings.cameraColorHex),
+              title = strings.cameraLightTitle,
+              subtitle = strings.cameraLightDesc,
+              checked = settings.cameraEnabled,
+              enabled = settings.masterEnabled,
+              onCheckedChange = onToggleCamera,
+              testTag = "camera_switch",
+            )
+            SettingToggleRow(
+              icon = Icons.Filled.Mic,
+              iconTint = Color(settings.micColorHex),
+              title = strings.micLightTitle,
+              subtitle = strings.micLightDesc,
+              checked = settings.micEnabled,
+              enabled = settings.masterEnabled,
+              onCheckedChange = onToggleMic,
+              testTag = "mic_switch",
+            )
+            SettingToggleRow(
+              icon = Icons.Filled.Vibration,
+              iconTint = MaterialTheme.colorScheme.tertiary,
+              title = strings.vibrateTitle,
+              subtitle = strings.vibrateDesc,
+              checked = settings.vibrateOnAccess,
+              enabled = settings.masterEnabled,
+              onCheckedChange = onToggleVibrate,
+              testTag = "vibrate_switch",
+            )
+            SettingToggleRow(
+              icon = Icons.Filled.History,
+              iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+              title = strings.saveLogTitle,
+              subtitle = strings.saveLogDesc,
+              checked = settings.logHistoryEnabled,
+              onCheckedChange = onToggleLogHistory,
+              testTag = "save_log_switch",
+            )
+          }
+        }
+      }
+
+      item { Spacer(Modifier.height(12.dp)) }
+    }
+  }
+
+  if (showGuideDialog) {
+    AlertDialog(
+      onDismissRequest = { showGuideDialog = false },
+      icon = {
+        Icon(
+          imageVector = Icons.Filled.Security,
+          contentDescription = strings.setupGuideTitle,
+          tint = MaterialTheme.colorScheme.primary,
+        )
+      },
+      title = { Text(strings.setupGuideTitle, style = MaterialTheme.typography.titleLarge) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(strings.setupStep1, style = MaterialTheme.typography.bodyMedium)
+          Text(strings.setupStep2, style = MaterialTheme.typography.bodyMedium)
+          Text(strings.setupStep3, style = MaterialTheme.typography.bodyMedium)
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showGuideDialog = false
+            val intent =
+              Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+            context.startActivity(intent)
+          },
+          modifier = Modifier.testTag("dialog_open_accessibility_btn"),
+        ) {
+          Text(strings.openAccessibilitySettings)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showGuideDialog = false }) { Text(strings.closeLabel) }
+      },
+    )
+  }
+}
+
+@Composable
+private fun ServiceHeroCard(
+  strings: AppStrings,
+  isAccessibilityEnabled: Boolean,
+  masterEnabled: Boolean,
+  onOpenAccessibilitySettings: () -> Unit,
+  onShowGuide: () -> Unit,
+) {
+  val accentColor by
+    animateColorAsState(
+      targetValue =
+        when {
+          !isAccessibilityEnabled -> MaterialTheme.colorScheme.secondary
+          masterEnabled -> MaterialTheme.colorScheme.primary
+          else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+      label = "hero_accent",
+    )
+
+  Card(
+    shape = RoundedCornerShape(24.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
+  ) {
+    Box(
+      modifier =
+        Modifier.fillMaxWidth()
+          .drawBehind {
+            drawRect(
+              brush =
+                Brush.radialGradient(
+                  colors = listOf(accentColor.copy(alpha = 0.18f), Color.Transparent),
+                  center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, 20f),
+                  radius = size.width * 0.7f,
+                )
+            )
+          }
+          .padding(18.dp)
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          Box(
+            modifier =
+              Modifier.size(48.dp)
+                .clip(CircleShape)
+                .background(accentColor.copy(alpha = 0.16f))
+                .border(1.5.dp, accentColor.copy(alpha = 0.6f), CircleShape),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector =
+                if (isAccessibilityEnabled) Icons.Filled.CheckCircle
+                else Icons.Filled.WarningAmber,
+              contentDescription = null,
+              tint = accentColor,
+              modifier = Modifier.size(26.dp),
+            )
+          }
+
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text =
+                if (isAccessibilityEnabled) strings.serviceActiveTitle
+                else strings.serviceInactiveTitle,
+              style = MaterialTheme.typography.titleMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+              text =
+                if (isAccessibilityEnabled) strings.serviceActiveDesc
+                else strings.serviceInactiveDesc,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Button(
+            onClick = onOpenAccessibilitySettings,
+            modifier =
+              Modifier.weight(1f).minimumInteractiveComponentSize().testTag("enable_service_btn"),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = accentColor,
+                contentColor = Color(0xFF061018),
+              ),
+          ) {
+            Text(
+              text =
+                if (isAccessibilityEnabled) strings.openAccessibilitySettings
+                else strings.enableServiceBtn,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+            )
+          }
+
+          OutlinedButton(
+            onClick = onShowGuide,
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("setup_guide_btn"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+              contentDescription = strings.setupGuideBtn,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(strings.setupGuideBtn, maxLines = 1)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SensorStatusTile(
+  title: String,
+  active: Boolean,
+  paused: Boolean,
+  activeText: String,
+  idleText: String,
+  pausedText: String,
+  ledColor: Color,
+  icon: ImageVector,
+  modifier: Modifier = Modifier,
+) {
+  val statusText =
+    when {
+      paused -> pausedText
+      active -> activeText
+      else -> idleText
+    }
+  val pillColor =
+    when {
+      paused -> MaterialTheme.colorScheme.onSurfaceVariant
+      active -> ledColor
+      else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+  Card(
+    modifier = modifier,
+    shape = RoundedCornerShape(20.dp),
+    colors =
+      CardDefaults.cardColors(
+        containerColor =
+          if (active && !paused) ledColor.copy(alpha = 0.14f)
+          else MaterialTheme.colorScheme.surface
+      ),
+    border =
+      BorderStroke(
+        width = if (active && !paused) 1.5.dp else 1.dp,
+        color = if (active && !paused) ledColor else MaterialTheme.colorScheme.outline,
+      ),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(imageVector = icon, contentDescription = title, tint = pillColor)
+        Box(
+          modifier =
+            Modifier.size(12.dp)
+              .clip(CircleShape)
+              .background(if (active && !paused) ledColor else ledColor.copy(alpha = 0.28f))
+        )
+      }
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = statusText,
+        style = MaterialTheme.typography.labelSmall,
+        color = pillColor,
+      )
+    }
+  }
+}
+
+@Composable
+private fun SettingToggleRow(
+  icon: ImageVector,
+  iconTint: Color,
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  testTag: String,
+  enabled: Boolean = true,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    Box(
+      modifier =
+        Modifier.size(40.dp)
+          .clip(RoundedCornerShape(12.dp))
+          .background(iconTint.copy(alpha = if (enabled) 0.14f else 0.06f)),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = title,
+        tint = if (enabled) iconTint else iconTint.copy(alpha = 0.4f),
+      )
+    }
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = FontWeight.SemiBold,
+        color =
+          if (enabled) MaterialTheme.colorScheme.onSurface
+          else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+      )
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      enabled = enabled,
+      modifier = Modifier.testTag(testTag),
+      colors =
+        SwitchDefaults.colors(
+          checkedThumbColor = Color(0xFF061018),
+          checkedTrackColor = MaterialTheme.colorScheme.primary,
+        ),
+    )
+  }
+}

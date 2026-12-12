@@ -1,0 +1,175 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AccessLogEntity
+import com.example.data.AccessLogRepository
+import com.example.data.AppDatabase
+import com.example.data.AppLanguage
+import com.example.data.IndicatorPosition
+import com.example.data.IndicatorSettings
+import com.example.data.IndicatorStyle
+import com.example.data.SettingsRepository
+import com.example.monitor.HardwareSelfTester
+import com.example.monitor.PrivacyMonitorManager
+import com.example.monitor.PrivacyMonitorState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class PrivacyDotViewModel(application: Application) : AndroidViewModel(application) {
+
+  private val settingsRepo = SettingsRepository(application)
+  private val logRepo = AccessLogRepository(AppDatabase.getInstance(application).accessLogDao())
+
+  val settings: StateFlow<IndicatorSettings> =
+    settingsRepo.settingsFlow.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = IndicatorSettings(),
+    )
+
+  val monitorState: StateFlow<PrivacyMonitorState> = PrivacyMonitorManager.state
+
+  val accessLogs: StateFlow<List<AccessLogEntity>> =
+    logRepo.allLogs.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  private val _isAccessibilityEnabled = MutableStateFlow(false)
+  val isAccessibilityEnabled: StateFlow<Boolean> = _isAccessibilityEnabled.asStateFlow()
+
+  private val _isProbingHardware = MutableStateFlow(false)
+  val isProbingHardware: StateFlow<Boolean> = _isProbingHardware.asStateFlow()
+
+  private val _statusToast = MutableStateFlow<String?>(null)
+  val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
+
+  init {
+    PrivacyMonitorManager.ensureStarted(application)
+    refreshAccessibilityStatus(application)
+  }
+
+  fun refreshAccessibilityStatus(context: Context = getApplication()) {
+    _isAccessibilityEnabled.value = PrivacyMonitorManager.isAccessibilityServiceEnabled(context)
+  }
+
+  fun toggleLanguage() {
+    val next =
+      if (settings.value.language == AppLanguage.BENGALI) AppLanguage.ENGLISH else AppLanguage.BENGALI
+    viewModelScope.launch { settingsRepo.setLanguage(next) }
+  }
+
+  fun setMasterEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setMasterEnabled(enabled) }
+  }
+
+  fun setCameraEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setCameraEnabled(enabled) }
+  }
+
+  fun setMicEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setMicEnabled(enabled) }
+  }
+
+  fun setVibrateOnAccess(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setVibrateOnAccess(enabled) }
+  }
+
+  fun setLogHistoryEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setLogHistoryEnabled(enabled) }
+  }
+
+  fun setStyle(style: IndicatorStyle) {
+    viewModelScope.launch { settingsRepo.setStyle(style) }
+  }
+
+  fun setPosition(position: IndicatorPosition) {
+    viewModelScope.launch { settingsRepo.setPosition(position) }
+  }
+
+  fun setDotSize(sizeDp: Float) {
+    viewModelScope.launch { settingsRepo.setDotSize(sizeDp) }
+  }
+
+  fun setHorizontalOffset(offsetDp: Float) {
+    viewModelScope.launch { settingsRepo.setHorizontalOffset(offsetDp) }
+  }
+
+  fun setVerticalOffset(offsetDp: Float) {
+    viewModelScope.launch { settingsRepo.setVerticalOffset(offsetDp) }
+  }
+
+  fun setOpacity(opacity: Float) {
+    viewModelScope.launch { settingsRepo.setOpacity(opacity) }
+  }
+
+  fun setPulseEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setPulseEnabled(enabled) }
+  }
+
+  fun setCameraColor(colorHex: Long) {
+    viewModelScope.launch { settingsRepo.setCameraColor(colorHex) }
+  }
+
+  fun setMicColor(colorHex: Long) {
+    viewModelScope.launch { settingsRepo.setMicColor(colorHex) }
+  }
+
+  fun resetDefaults() {
+    viewModelScope.launch { settingsRepo.resetDefaults() }
+  }
+
+  fun previewLed(camera: Boolean, mic: Boolean) {
+    PrivacyMonitorManager.triggerPreviewIndicator(camera = camera, mic = mic, durationMs = 3500L)
+  }
+
+  fun runRealCameraProbe(fallbackMessage: String) {
+    if (_isProbingHardware.value) return
+    viewModelScope.launch {
+      _isProbingHardware.value = true
+      val ok = HardwareSelfTester.runRealCameraProbe(getApplication(), durationMs = 2200L)
+      _isProbingHardware.value = false
+      if (!ok) {
+        _statusToast.value = fallbackMessage
+        PrivacyMonitorManager.triggerPreviewIndicator(camera = true, mic = false, durationMs = 3000L)
+      }
+    }
+  }
+
+  fun runRealMicProbe(fallbackMessage: String) {
+    if (_isProbingHardware.value) return
+    viewModelScope.launch {
+      _isProbingHardware.value = true
+      val ok = HardwareSelfTester.runRealMicProbe(getApplication(), durationMs = 2200L)
+      _isProbingHardware.value = false
+      if (!ok) {
+        _statusToast.value = fallbackMessage
+        PrivacyMonitorManager.triggerPreviewIndicator(camera = false, mic = true, durationMs = 3000L)
+      }
+    }
+  }
+
+  fun showMessage(message: String) {
+    _statusToast.value = message
+  }
+
+  fun consumeMessage() {
+    _statusToast.value = null
+  }
+
+  fun deleteLog(id: Long) {
+    viewModelScope.launch { logRepo.deleteById(id) }
+  }
+
+  fun clearAllLogs() {
+    viewModelScope.launch { logRepo.clearAll() }
+  }
+}
