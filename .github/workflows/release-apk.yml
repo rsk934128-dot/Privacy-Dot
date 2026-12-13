@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional GitHub Release tag (e.g. v1.0.0). Leave empty to build APK artifact only.'
+        description: 'Optional GitHub Release tag (e.g. v1.0.0). Leave empty to auto-generate v1.0.<run_number>.'
         required: false
         default: ''
 
@@ -58,7 +58,10 @@ jobs:
           if [ -z "$TAG_NAME" ] && [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG_NAME="${GITHUB_REF_NAME}"
           fi
-          VERSION_LABEL="${TAG_NAME:-${GITHUB_SHA::7}}"
+          if [ -z "$TAG_NAME" ]; then
+            TAG_NAME="v1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          VERSION_LABEL="$TAG_NAME"
 
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
@@ -86,11 +89,11 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: steps.build_apk.outputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.build_apk.outputs.release_tag }}
           name: Privacy Dot ${{ steps.build_apk.outputs.release_tag }}
+          make_latest: 'true'
           body: |
             ## Privacy Dot (${{ steps.build_apk.outputs.release_tag }})
             - **Build Type:** ${{ steps.build_apk.outputs.build_type }}
@@ -98,7 +101,7 @@ jobs:
             - **Min Android:** Android 7.0 (API 24+)
 
             ### ইনস্টলেশন (Installation)
-            নিচের Assets থেকে `.apk` ফাইলটি ডাউনলোড করে আপনার ফোনে ইনস্টল করুন, এরপর অ্যাপ খুলে Accessibility থেকে **Privacy Dot Indicator** চালু করুন।
+            নিচের **Assets** থেকে `.apk` ফাইলটি ডাউনলোড করে আপনার ফোনে ইনস্টল করুন, এরপর অ্যাপ খুলে Accessibility থেকে **Privacy Dot Indicator** চালু করুন।
           files: ${{ steps.build_apk.outputs.apk_path }}
           draft: false
           prerelease: false

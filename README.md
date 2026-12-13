@@ -80,10 +80,10 @@
 ```
 
 ### ২. GitHub থেকে অটোমেটিক APK রিলিজ করুন (GitHub Actions)
-এই রিপোজিটরিতে `.github/workflows/release-apk.yml` যুক্ত করা আছে, যা স্বয়ংক্রিয়ভাবে APK তৈরি করে **GitHub Releases** এবং **Actions Artifacts**-এ আপলোড করে:
+এই রিপোজিটরিতে `.github/workflows/release-apk.yml` যুক্ত করা আছে। আপনি `main` ব্রাঞ্চে কোড পুশ করলেই (অথবা `v*` ট্যাগ পুশ / **Run workflow** চালালেই) স্বয়ংক্রিয়ভাবে APK তৈরি হয়ে রিপোজিটরির ডান পাশের **Releases** সেকশনে এবং **Actions → Artifacts**-এ যুক্ত হয়ে যাবে:
 
-1. **ম্যানুয়াল রিলিজ (সবচেয়ে সহজ):** GitHub-এ **Actions → Build & Release Android APK → Run workflow** চাপুন এবং `release_tag` ঘরে `v1.0.0` লিখে রান করুন।
-2. **ট্যাগ পুশ করে রিলিজ:**
+1. **অটোমেটিক রিলিজ:** `main` ব্রাঞ্চে যেকোনো পরিবর্তন পুশ করলে `v1.0.<run_number>` নামে সরাসরি **Releases** পেজে APK প্রকাশিত হবে।
+2. **ম্যানুয়াল বা কাস্টম ট্যাগ রিলিজ:** GitHub-এ **Actions → Build & Release Android APK → Run workflow** থেকে নিজের মতো ট্যাগ (যেমন `v1.0.0`) দিয়ে রিলিজ করতে পারবেন, অথবা ট্যাগ পুশ করুন:
    ```bash
    git tag v1.0.0
    git push origin v1.0.0
