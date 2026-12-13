@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AccessLogEntity
@@ -15,10 +16,12 @@ import com.example.data.SettingsRepository
 import com.example.monitor.HardwareSelfTester
 import com.example.monitor.PrivacyMonitorManager
 import com.example.monitor.PrivacyMonitorState
+import com.example.service.PrivacyKeepAliveService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -46,6 +49,12 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
   private val _isAccessibilityEnabled = MutableStateFlow(false)
   val isAccessibilityEnabled: StateFlow<Boolean> = _isAccessibilityEnabled.asStateFlow()
 
+  private val _hasOverlayPermission = MutableStateFlow(false)
+  val hasOverlayPermission: StateFlow<Boolean> = _hasOverlayPermission.asStateFlow()
+
+  private val _isBatteryUnrestricted = MutableStateFlow(true)
+  val isBatteryUnrestricted: StateFlow<Boolean> = _isBatteryUnrestricted.asStateFlow()
+
   private val _isProbingHardware = MutableStateFlow(false)
   val isProbingHardware: StateFlow<Boolean> = _isProbingHardware.asStateFlow()
 
@@ -54,11 +63,27 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
 
   init {
     PrivacyMonitorManager.ensureStarted(application)
-    refreshAccessibilityStatus(application)
+    refreshSystemPermissions(application)
+    viewModelScope.launch {
+      val current = settingsRepo.settingsFlow.first()
+      if (current.masterEnabled) {
+        PrivacyKeepAliveService.start(application)
+      }
+    }
   }
 
-  fun refreshAccessibilityStatus(context: Context = getApplication()) {
+  fun refreshSystemPermissions(context: Context = getApplication()) {
     _isAccessibilityEnabled.value = PrivacyMonitorManager.isAccessibilityServiceEnabled(context)
+    val canDraw = Settings.canDrawOverlays(context)
+    _hasOverlayPermission.value = canDraw
+    PrivacyMonitorManager.setOverlayPermissionGranted(canDraw)
+    _isBatteryUnrestricted.value = PrivacyMonitorManager.isIgnoringBatteryOptimizations(context)
+
+    viewModelScope.launch {
+      if (settingsRepo.settingsFlow.first().masterEnabled) {
+        PrivacyKeepAliveService.start(context)
+      }
+    }
   }
 
   fun toggleLanguage() {
@@ -68,7 +93,14 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun setMasterEnabled(enabled: Boolean) {
-    viewModelScope.launch { settingsRepo.setMasterEnabled(enabled) }
+    viewModelScope.launch {
+      settingsRepo.setMasterEnabled(enabled)
+      if (enabled) {
+        PrivacyKeepAliveService.start(getApplication())
+      } else {
+        PrivacyKeepAliveService.stop(getApplication())
+      }
+    }
   }
 
   fun setCameraEnabled(enabled: Boolean) {

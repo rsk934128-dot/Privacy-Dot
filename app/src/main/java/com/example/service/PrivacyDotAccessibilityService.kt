@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.WindowManager
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class PrivacyDotAccessibilityService : AccessibilityService() {
@@ -59,21 +61,48 @@ class PrivacyDotAccessibilityService : AccessibilityService() {
 
     val settingsRepo = SettingsRepository(applicationContext)
     serviceScope.launch {
+      val initialSettings = settingsRepo.settingsFlow.first()
+      if (initialSettings.masterEnabled) {
+        PrivacyKeepAliveService.start(applicationContext)
+      }
+
       combine(PrivacyMonitorManager.state, settingsRepo.settingsFlow) { monitorState, settings ->
           monitorState to settings
         }
         .collect { (monitorState, settings) ->
+          // If PrivacyKeepAliveService is actively drawing via SYSTEM_ALERT_WINDOW, hide this
+          // secondary overlay to avoid duplicate dots while keeping app-name tracking active.
+          val keepAliveDrawsOverlay =
+            monitorState.isKeepAliveRunning && Settings.canDrawOverlays(this@PrivacyDotAccessibilityService)
+
           val showCamera =
-            settings.masterEnabled &&
+            !keepAliveDrawsOverlay &&
+              settings.masterEnabled &&
               settings.cameraEnabled &&
               (monitorState.isCameraActive || monitorState.isTestCameraActive)
           val showMic =
-            settings.masterEnabled &&
+            !keepAliveDrawsOverlay &&
+              settings.masterEnabled &&
               settings.micEnabled &&
               (monitorState.isMicActive || monitorState.isTestMicActive)
 
           updateOverlay(settings, showCamera, showMic)
         }
+    }
+  }
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    super.onTaskRemoved(rootIntent)
+    serviceScope.launch(Dispatchers.IO) {
+      val enabled =
+        try {
+          SettingsRepository(applicationContext).settingsFlow.first().masterEnabled
+        } catch (_: Throwable) {
+          true
+        }
+      if (enabled) {
+        PrivacyKeepAliveService.start(applicationContext)
+      }
     }
   }
 

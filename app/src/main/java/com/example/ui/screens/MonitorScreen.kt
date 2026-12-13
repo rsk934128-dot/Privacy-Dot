@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,9 +30,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -44,6 +49,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +87,8 @@ fun MonitorScreen(
   settings: IndicatorSettings,
   monitorState: PrivacyMonitorState,
   isAccessibilityEnabled: Boolean,
+  hasOverlayPermission: Boolean,
+  isBatteryUnrestricted: Boolean,
   isProbingHardware: Boolean,
   onToggleMaster: (Boolean) -> Unit,
   onToggleCamera: (Boolean) -> Unit,
@@ -94,6 +103,20 @@ fun MonitorScreen(
 ) {
   val context = LocalContext.current
   var showGuideDialog by remember { mutableStateOf(false) }
+
+  val notifPermLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+  LaunchedEffect(settings.masterEnabled) {
+    if (
+      settings.masterEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+          PackageManager.PERMISSION_GRANTED
+    ) {
+      notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+  }
 
   val cameraPermLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -115,6 +138,7 @@ fun MonitorScreen(
 
   val cameraActive = monitorState.isCameraActive || monitorState.isTestCameraActive
   val micActive = monitorState.isMicActive || monitorState.isTestMicActive
+  val systemOverlayReady = hasOverlayPermission || isAccessibilityEnabled
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -122,18 +146,56 @@ fun MonitorScreen(
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      // 1. Hero Service Status Card
+      // 1. Always-On Protection & Survival Hero Card
       item {
         ServiceHeroCard(
           strings = strings,
+          systemOverlayReady = systemOverlayReady,
+          isKeepAliveRunning = monitorState.isKeepAliveRunning,
+          hasOverlayPermission = hasOverlayPermission,
           isAccessibilityEnabled = isAccessibilityEnabled,
+          isBatteryUnrestricted = isBatteryUnrestricted,
           masterEnabled = settings.masterEnabled,
-          onOpenAccessibilitySettings = {
+          onRequestOverlayPermission = {
             val intent =
+              Intent(
+                  Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                  Uri.parse("package:${context.packageName}"),
+                )
+                .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            try {
+              context.startActivity(intent)
+            } catch (_: Throwable) {
+              context.startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                  addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+              )
+            }
+          },
+          onOpenAccessibilitySettings = {
+            context.startActivity(
               Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
               }
-            context.startActivity(intent)
+            )
+          },
+          onOpenBatterySettings = {
+            try {
+              context.startActivity(
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                  addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+              )
+            } catch (_: Throwable) {
+              context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}"),
+                  )
+                  .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+              )
+            }
           },
           onShowGuide = { showGuideDialog = true },
         )
@@ -415,11 +477,11 @@ fun MonitorScreen(
         Button(
           onClick = {
             showGuideDialog = false
-            val intent =
+            context.startActivity(
               Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
               }
-            context.startActivity(intent)
+            )
           },
           modifier = Modifier.testTag("dialog_open_accessibility_btn"),
         ) {
@@ -436,18 +498,25 @@ fun MonitorScreen(
 @Composable
 private fun ServiceHeroCard(
   strings: AppStrings,
+  systemOverlayReady: Boolean,
+  isKeepAliveRunning: Boolean,
+  hasOverlayPermission: Boolean,
   isAccessibilityEnabled: Boolean,
+  isBatteryUnrestricted: Boolean,
   masterEnabled: Boolean,
+  onRequestOverlayPermission: () -> Unit,
   onOpenAccessibilitySettings: () -> Unit,
+  onOpenBatterySettings: () -> Unit,
   onShowGuide: () -> Unit,
 ) {
+  val isFullyProtected = masterEnabled && systemOverlayReady && isKeepAliveRunning
   val accentColor by
     animateColorAsState(
       targetValue =
         when {
-          !isAccessibilityEnabled -> MaterialTheme.colorScheme.secondary
-          masterEnabled -> MaterialTheme.colorScheme.primary
-          else -> MaterialTheme.colorScheme.onSurfaceVariant
+          !masterEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+          isFullyProtected -> MaterialTheme.colorScheme.primary
+          else -> MaterialTheme.colorScheme.secondary
         },
       label = "hero_accent",
     )
@@ -455,7 +524,7 @@ private fun ServiceHeroCard(
   Card(
     shape = RoundedCornerShape(24.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
+    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
   ) {
     Box(
       modifier =
@@ -475,11 +544,11 @@ private fun ServiceHeroCard(
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(14.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Box(
             modifier =
-              Modifier.size(48.dp)
+              Modifier.size(46.dp)
                 .clip(CircleShape)
                 .background(accentColor.copy(alpha = 0.16f))
                 .border(1.5.dp, accentColor.copy(alpha = 0.6f), CircleShape),
@@ -487,71 +556,171 @@ private fun ServiceHeroCard(
           ) {
             Icon(
               imageVector =
-                if (isAccessibilityEnabled) Icons.Filled.CheckCircle
-                else Icons.Filled.WarningAmber,
+                if (isFullyProtected) Icons.Filled.CheckCircle else Icons.Filled.WarningAmber,
               contentDescription = null,
               tint = accentColor,
-              modifier = Modifier.size(26.dp),
+              modifier = Modifier.size(25.dp),
             )
           }
 
           Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text =
-                if (isAccessibilityEnabled) strings.serviceActiveTitle
-                else strings.serviceInactiveTitle,
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text =
+                  if (isFullyProtected) strings.serviceActiveTitle
+                  else strings.serviceInactiveTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false),
+              )
+              if (isKeepAliveRunning && masterEnabled) {
+                Text(
+                  text = strings.alwaysOnBadge,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.primary,
+                  modifier =
+                    Modifier.clip(RoundedCornerShape(6.dp))
+                      .background(MaterialTheme.colorScheme.primaryContainer)
+                      .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
+            }
             Spacer(Modifier.height(2.dp))
             Text(
               text =
-                if (isAccessibilityEnabled) strings.serviceActiveDesc
-                else strings.serviceInactiveDesc,
+                if (isFullyProtected) strings.serviceActiveDesc else strings.serviceInactiveDesc,
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         }
 
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Button(
-            onClick = onOpenAccessibilitySettings,
-            modifier =
-              Modifier.weight(1f).minimumInteractiveComponentSize().testTag("enable_service_btn"),
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor = accentColor,
-                contentColor = Color(0xFF061018),
-              ),
-          ) {
-            Text(
-              text =
-                if (isAccessibilityEnabled) strings.openAccessibilitySettings
-                else strings.enableServiceBtn,
-              fontWeight = FontWeight.Bold,
-              maxLines = 1,
-            )
-          }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
 
-          OutlinedButton(
-            onClick = onShowGuide,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("setup_guide_btn"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-              contentDescription = strings.setupGuideBtn,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(strings.setupGuideBtn, maxLines = 1)
-          }
+        // 1. Display Over Other Apps (crucial for surviving app close on old phones)
+        PermissionActionRow(
+          icon = Icons.Filled.Layers,
+          title = strings.overlayPermTitle,
+          description = strings.overlayPermDesc,
+          granted = hasOverlayPermission,
+          grantedLabel = strings.grantedLabel,
+          actionLabel = strings.grantActionLabel,
+          onClick = onRequestOverlayPermission,
+          testTag = "grant_overlay_btn",
+        )
+
+        // 2. Accessibility Service (App Name detection + backup overlay)
+        PermissionActionRow(
+          icon = Icons.Filled.AccessibilityNew,
+          title = strings.accessibilityPermTitle,
+          description = strings.accessibilityPermDesc,
+          granted = isAccessibilityEnabled,
+          grantedLabel = strings.grantedLabel,
+          actionLabel = strings.grantActionLabel,
+          onClick = onOpenAccessibilitySettings,
+          testTag = "enable_service_btn",
+        )
+
+        // 3. Battery Optimization Exclusion (prevents old OEM phones from killing service)
+        PermissionActionRow(
+          icon = Icons.Filled.BatteryChargingFull,
+          title = strings.batteryOptTitle,
+          description = strings.batteryOptDesc,
+          granted = isBatteryUnrestricted,
+          grantedLabel = strings.grantedLabel,
+          actionLabel = strings.grantActionLabel,
+          onClick = onOpenBatterySettings,
+          testTag = "battery_opt_btn",
+        )
+
+        OutlinedButton(
+          onClick = onShowGuide,
+          modifier =
+            Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("setup_guide_btn"),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+            contentDescription = strings.setupGuideBtn,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(Modifier.width(6.dp))
+          Text(strings.setupGuideBtn)
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun PermissionActionRow(
+  icon: ImageVector,
+  title: String,
+  description: String,
+  granted: Boolean,
+  grantedLabel: String,
+  actionLabel: String,
+  onClick: () -> Unit,
+  testTag: String,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Box(
+      modifier =
+        Modifier.size(36.dp)
+          .clip(RoundedCornerShape(10.dp))
+          .background(
+            if (granted) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceVariant
+          ),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = title,
+        tint =
+          if (granted) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(19.dp),
+      )
+    }
+
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = description,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+
+    FilledTonalButton(
+      onClick = onClick,
+      modifier = Modifier.minimumInteractiveComponentSize().testTag(testTag),
+      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+      colors =
+        ButtonDefaults.filledTonalButtonColors(
+          containerColor =
+            if (granted) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.secondaryContainer,
+          contentColor =
+            if (granted) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.secondary,
+        ),
+    ) {
+      Text(
+        text = if (granted) grantedLabel else actionLabel,
+        style = MaterialTheme.typography.labelMedium,
+      )
     }
   }
 }

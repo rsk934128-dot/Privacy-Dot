@@ -101,6 +101,8 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
   val monitorState by viewModel.monitorState.collectAsStateWithLifecycle()
   val accessLogs by viewModel.accessLogs.collectAsStateWithLifecycle()
   val isAccessibilityEnabled by viewModel.isAccessibilityEnabled.collectAsStateWithLifecycle()
+  val hasOverlayPermission by viewModel.hasOverlayPermission.collectAsStateWithLifecycle()
+  val isBatteryUnrestricted by viewModel.isBatteryUnrestricted.collectAsStateWithLifecycle()
   val isProbingHardware by viewModel.isProbingHardware.collectAsStateWithLifecycle()
   val statusToast by viewModel.statusToast.collectAsStateWithLifecycle()
 
@@ -114,7 +116,7 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshAccessibilityStatus()
+        viewModel.refreshSystemPermissions()
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -301,6 +303,8 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
                 settings = settings,
                 monitorState = monitorState,
                 isAccessibilityEnabled = isAccessibilityEnabled,
+                hasOverlayPermission = hasOverlayPermission,
+                isBatteryUnrestricted = isBatteryUnrestricted,
                 isProbingHardware = isProbingHardware,
                 onToggleMaster = viewModel::setMasterEnabled,
                 onToggleCamera = viewModel::setCameraEnabled,

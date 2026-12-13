@@ -9,6 +9,7 @@ import android.media.AudioRecordingConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -37,6 +38,8 @@ data class PrivacyMonitorState(
   val isTestCameraActive: Boolean = false,
   val isTestMicActive: Boolean = false,
   val isAccessibilityConnected: Boolean = false,
+  val isKeepAliveRunning: Boolean = false,
+  val hasOverlayPermission: Boolean = false,
   val currentForegroundPackage: String = "",
   val currentForegroundAppName: String = "",
   val activeCameraCount: Int = 0,
@@ -259,6 +262,19 @@ object PrivacyMonitorManager {
 
   fun setAccessibilityConnected(connected: Boolean) {
     _state.update { it.copy(isAccessibilityConnected = connected) }
+  }
+
+  fun setKeepAliveRunning(running: Boolean) {
+    _state.update { it.copy(isKeepAliveRunning = running) }
+  }
+
+  fun setOverlayPermissionGranted(granted: Boolean) {
+    _state.update { it.copy(hasOverlayPermission = granted) }
+  }
+
+  fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
   }
 
   fun triggerPreviewIndicator(camera: Boolean, mic: Boolean, durationMs: Long = 3500L) {
