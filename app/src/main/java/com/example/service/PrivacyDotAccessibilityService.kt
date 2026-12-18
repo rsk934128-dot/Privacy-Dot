@@ -74,17 +74,22 @@ class PrivacyDotAccessibilityService : AccessibilityService() {
           // secondary overlay to avoid duplicate dots while keeping app-name tracking active.
           val keepAliveDrawsOverlay =
             monitorState.isKeepAliveRunning && Settings.canDrawOverlays(this@PrivacyDotAccessibilityService)
+          val suppressForModernOs =
+            settings.autoHideOnModernAndroid &&
+              android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
 
           val showCamera =
             !keepAliveDrawsOverlay &&
               settings.masterEnabled &&
               settings.cameraEnabled &&
-              (monitorState.isCameraActive || monitorState.isTestCameraActive)
+              (monitorState.isTestCameraActive ||
+                (!suppressForModernOs && monitorState.isCameraActive))
           val showMic =
             !keepAliveDrawsOverlay &&
               settings.masterEnabled &&
               settings.micEnabled &&
-              (monitorState.isMicActive || monitorState.isTestMicActive)
+              (monitorState.isTestMicActive ||
+                (!suppressForModernOs && monitorState.isMicActive))
 
           updateOverlay(settings, showCamera, showMic)
         }

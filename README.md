@@ -27,8 +27,9 @@
 
 - **🟢 রিয়েল-টাইম ক্যামেরা লাইট (`CameraManager.AvailabilityCallback`):** যেকোনো অ্যাপ ক্যামেরা খুললেই সাথে সাথে সবুজ LED লাইট জ্বলে ওঠে।
 - **🟠 রিয়েল-টাইম মাইক্রোফোন লাইট (`AudioManager.AudioRecordingCallback`):** কল, ভয়েস মেসেজ বা ব্যাকগ্রাউন্ড রেকর্ডার মাইক ব্যবহার করলেই কমলা LED লাইট দেখায়।
-- **📱 সব অ্যাপের উপরে ডিসপ্লে (`AccessibilityService` Overlay):** কোনো `SYSTEM_ALERT_WINDOW` বা ভারী ব্যাকগ্রাউন্ড কনটেন্ট রিডিং ছাড়াই সরাসরি সিস্টেম ওভারলে-তে লাইট প্রদর্শন করে (`canRetrieveWindowContent="false"`)।
-- **🔔 ভাইব্রেশন অ্যালার্ট ও অ্যাক্সেস হিস্ট্রি:** কোন অ্যাপ কখন এবং কতক্ষণ ক্যামেরা বা মাইক্রোফোন ব্যবহার করেছে তা সম্পূর্ণ অফলাইনে **Room Database**-এ সংরক্ষণ করে।
+- **📱 সব অ্যাপের উপরে ডিসপ্লে, Direct Boot ও Always-On সার্ভিস:** `AccessibilityService` ওভারলে + `PrivacyKeepAliveService` ফোরগ্রাউন্ড সার্ভিস (`directBootAware="true"`) + ১৫ মিনিটের `JobScheduler` Watchdog (`PrivacyWatchdogJobService`) + `BootAndRestartReceiver` থাকায় অ্যাপ কেটে দিলেও বা ফোন রিস্টার্ট করলেও লকস্ক্রিন থেকেই কাজ শুরু করে।
+- **🔔 ভাইব্রেশন ও ব্যাকগ্রাউন্ড অ্যালার্ট নোটিফিকেশন:** কোন অ্যাপ কখন এবং কতক্ষণ ক্যামেরা বা মাইক্রোফোন ব্যবহার করেছে তা সম্পূর্ণ অফলাইনে **Room Database**-এ সংরক্ষণ করে এবং তাৎক্ষণিক অ্যালার্ট দেয়।
+- **⚡ অ্যাডভান্সড কন্ট্রোল হাব ও Shizuku ব্রিজ (GitHub Power-User Edition):** Quick Settings Tile (১ ট্যাপে চালু/বিরতি), Android 12+ অটো-হাইড, JSON লগ এক্সপোর্ট, সিস্টেম `Privacy Controls` শর্টকাট, **OEM Phone Setup Card** (Tecno/Infinix/itel, Xiaomi, Oppo/Realme, Vivo, Samsung, Huawei অটো-ডিটেক্ট ও ১ ট্যাপে Auto-Start/Phone Master লঞ্চার), এবং **Shizuku (`13.1.5`)** ইন্টিগ্রেশন—যার মাধ্যমে PC ছাড়াই সরাসরি ফোনের ভেতর থেকে ১ ট্যাপে ADB ও AppOps keep-alive কমান্ড চালানো এবং Shizuku পুনঃসংযুক্ত হলে স্বয়ংক্রিয়ভাবে সুরক্ষা নিয়ম পুনরায় প্রয়োগ করা যায়।
 - **🌐 বাংলা ও English সাপোর্ট:** অ্যাপের ভেতর থেকে ১ ট্যাপেই **বাংলা / EN** ভাষা পরিবর্তন করা যায়।
 
 ---
@@ -66,7 +67,9 @@
 | **UI & Design** | Jetpack Compose, Material 3, Custom Canvas LED Overlay (`IndicatorOverlayView`) |
 | **Typography** | Bundled Google Fonts (`Space Grotesk`, `Plus Jakarta Sans`, `JetBrains Mono`) |
 | **Hardware Monitoring** | `CameraManager.AvailabilityCallback` + `AudioManager.AudioRecordingCallback` |
-| **System Overlay** | `AccessibilityService` (`TYPE_ACCESSIBILITY_OVERLAY`, zero screen-content reading) |
+| **System Overlay & Persistence** | `PrivacyKeepAliveService` (`directBootAware`) + `AccessibilityService` (`canRetrieveWindowContent="false"`) + `PrivacyWatchdogJobService` (15m) + `BootAndRestartReceiver` |
+| **OEM Survival & Compatibility** | `OemHelper` (Transsion HiOS/XOS/itelOS, MIUI/HyperOS, ColorOS, FuntouchOS, One UI, EMUI auto-detect & Auto-Start intents) + AppOps keep-alive rules |
+| **Power-User Controls** | **Shizuku API (`13.1.5`)** Privileged Bridge + Auto-Reapply + Live Console, `PrivacyDotTileService` (Quick Settings), `Privacy Controls` & `Developer Options` shortcuts, JSON Share Export |
 | **Local Persistence** | Room Database (`AccessLogDao`, `AppDatabase`) & Jetpack DataStore Preferences |
 | **Architecture** | MVVM (`PrivacyDotViewModel` + `StateFlow` + Repository Pattern) |
 
@@ -94,6 +97,25 @@
 1. রিলিজ থেকে `.apk` ফাইলটি ডাউনলোড করে ইনস্টল করুন ও অ্যাপটি ওপেন করুন।
 2. **"সার্ভিস চালু করুন"** (Enable Service) বাটনে ট্যাপ করে Android **Accessibility Settings** থেকে **Privacy Dot Indicator** অন করুন।
 3. **লাইভ লাইট টেস্ট** দিয়ে এখনই স্ক্রিনের কোণায় লাইট পরীক্ষা করুন এবং **কাস্টমাইজ** ট্যাব থেকে আপনার ফোনের নচ বা পাঞ্চ-হোল অনুযায়ী ডটের অবস্থান ঠিক করে নিন।
+
+### ৪. ফোন-ভিত্তিক সেটআপ গাইড (OEM Setup Guide)
+অ্যাপের **অ্যাডভান্সড** ট্যাবে আপনার ফোনের ব্র্যান্ড স্বয়ংক্রিয়ভাবে শনাক্ত করে ১ ট্যাপে সংশ্লিষ্ট **Auto-Start / Phone Master** পেজ খোলার বাটন দেওয়া আছে:
+
+| ব্র্যান্ড (OS Skin) | প্রয়োজনীয় সেটিংস (ব্যাকগ্রাউন্ডে সবসময় চালু রাখতে) |
+| :--- | :--- |
+| **Tecno / Infinix / itel** (`HiOS / XOS / itelOS`) | **Phone Master → Auto-start Management** অন করুন, **Power Marathon / Battery Lab → Unrestricted** দিন এবং Recent Apps থেকে **Lock** করুন। |
+| **Xiaomi / Redmi / POCO** (`MIUI / HyperOS`) | App Info → **Autostart** অন, **Battery Saver → No Restrictions**, **Other Permissions → Display pop-up windows in background** Allow এবং Recent Apps-এ **Lock** করুন। |
+| **Oppo / Realme / OnePlus** (`ColorOS / RealmeUI`) | Battery Usage → **Allow Background Activity & Auto-launch**, **Phone Manager → Startup Manager** Allow এবং Recent Apps-এ **Lock** করুন। |
+| **Vivo / iQOO** (`FuntouchOS / OriginOS`) | **iManager → Autostart Manager** অন, Battery → **Unrestricted** এবং Recent Apps-এ **Lock** করুন। |
+| **Samsung** (`One UI`) | **Device Care → Battery → Background usage limits → Never sleeping apps**-এ যুক্ত করুন এবং Battery → **Unrestricted** দিন। |
+| **Huawei / Honor** (`EMUI / MagicOS`) | **App launch → Manage manually** চালু করে Auto-launch, Secondary launch এবং Run in background অন করুন। |
+
+**Shizuku / ADB OEM Fix (ঐচ্ছিক):** Tecno, Xiaomi ও Oppo-র মতো ফোনে ব্যাকগ্রাউন্ড কিলিং আরও কমাতে অ্যাপের অ্যাডভান্সড ট্যাব থেকে **Shizuku** অথবা ADB দিয়ে নিচের কমান্ডটি চালাতে পারবেন:
+```bash
+dumpsys deviceidle whitelist +com.aistudio.privacydot.k7m2xp && am set-standby-bucket com.aistudio.privacydot.k7m2xp active && cmd appops set com.aistudio.privacydot.k7m2xp RUN_ANY_IN_BACKGROUND allow && cmd appops set com.aistudio.privacydot.k7m2xp SYSTEM_ALERT_WINDOW allow
+```
+
+> **নোট:** রুট ছাড়া Android ফোনে রিস্টার্ট করলে Shizuku সার্ভিস নিজে বন্ধ হয়ে যায় (Wireless Debugging / ADB দিয়ে চালু করতে হয়), তবে **Privacy Dot** নিজেই Direct Boot ও ১৫ মিনিটের Watchdog দিয়ে স্বয়ংক্রিয়ভাবে চালু থাকে এবং Shizuku পুনঃসংযুক্ত হলেই সুরক্ষা নিয়মগুলো আবার প্রয়োগ করে।
 
 ---
 

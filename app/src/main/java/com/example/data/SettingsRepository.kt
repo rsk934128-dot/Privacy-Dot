@@ -29,6 +29,9 @@ class SettingsRepository(private val context: Context) {
     val PULSE_ENABLED = booleanPreferencesKey("pulse_enabled")
     val VIBRATE_ON_ACCESS = booleanPreferencesKey("vibrate_on_access")
     val LOG_HISTORY_ENABLED = booleanPreferencesKey("log_history_enabled")
+    val AUTO_HIDE_MODERN_ANDROID = booleanPreferencesKey("auto_hide_modern_android")
+    val BACKGROUND_ALERT_ENABLED = booleanPreferencesKey("background_alert_enabled")
+    val AUTO_APPLY_SHIZUKU_ON_BOOT = booleanPreferencesKey("auto_apply_shizuku_on_boot")
     val CAMERA_COLOR = longPreferencesKey("camera_color_hex")
     val MIC_COLOR = longPreferencesKey("mic_color_hex")
     val LANGUAGE = stringPreferencesKey("app_language")
@@ -53,6 +56,9 @@ class SettingsRepository(private val context: Context) {
         pulseEnabled = prefs[Keys.PULSE_ENABLED] ?: true,
         vibrateOnAccess = prefs[Keys.VIBRATE_ON_ACCESS] ?: false,
         logHistoryEnabled = prefs[Keys.LOG_HISTORY_ENABLED] ?: true,
+        autoHideOnModernAndroid = prefs[Keys.AUTO_HIDE_MODERN_ANDROID] ?: false,
+        backgroundAlertEnabled = prefs[Keys.BACKGROUND_ALERT_ENABLED] ?: true,
+        autoApplyShizukuOnBoot = prefs[Keys.AUTO_APPLY_SHIZUKU_ON_BOOT] ?: true,
         cameraColorHex = prefs[Keys.CAMERA_COLOR] ?: 0xFF00E676,
         micColorHex = prefs[Keys.MIC_COLOR] ?: 0xFFFF9100,
         language =
@@ -62,6 +68,7 @@ class SettingsRepository(private val context: Context) {
     }
 
   suspend fun setMasterEnabled(enabled: Boolean) {
+    BootStateMirror.setMasterEnabled(context, enabled)
     context.dataStore.edit { it[Keys.MASTER_ENABLED] = enabled }
   }
 
@@ -107,6 +114,19 @@ class SettingsRepository(private val context: Context) {
 
   suspend fun setLogHistoryEnabled(enabled: Boolean) {
     context.dataStore.edit { it[Keys.LOG_HISTORY_ENABLED] = enabled }
+  }
+
+  suspend fun setAutoHideOnModernAndroid(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.AUTO_HIDE_MODERN_ANDROID] = enabled }
+  }
+
+  suspend fun setBackgroundAlertEnabled(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.BACKGROUND_ALERT_ENABLED] = enabled }
+  }
+
+  suspend fun setAutoApplyShizukuOnBoot(enabled: Boolean) {
+    BootStateMirror.setAutoApplyShizukuEnabled(context, enabled)
+    context.dataStore.edit { it[Keys.AUTO_APPLY_SHIZUKU_ON_BOOT] = enabled }
   }
 
   suspend fun setCameraColor(colorHex: Long) {

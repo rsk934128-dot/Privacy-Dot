@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.BootStateMirror
 import com.example.data.IndicatorPosition
 import com.example.data.IndicatorSettings
 import com.example.data.SettingsRepository
@@ -46,11 +47,13 @@ class PrivacyKeepAliveService : Service() {
 
   override fun onCreate() {
     super.onCreate()
+    explicitlyStopped = false
     createNotificationChannel()
     startInForeground()
 
     PrivacyMonitorManager.ensureStarted(applicationContext)
     PrivacyMonitorManager.setKeepAliveRunning(true)
+    PrivacyWatchdogJobService.schedule(applicationContext)
 
     val settingsRepo = SettingsRepository(applicationContext)
 
@@ -60,7 +63,11 @@ class PrivacyKeepAliveService : Service() {
         }
         .collect { (monitorState, settings) ->
           currentSettings = settings
+          BootStateMirror.setMasterEnabled(applicationContext, settings.masterEnabled)
+          BootStateMirror.setAutoApplyShizukuEnabled(applicationContext, settings.autoApplyShizukuOnBoot)
           if (!settings.masterEnabled) {
+            explicitlyStopped = true
+            PrivacyWatchdogJobService.cancel(applicationContext)
             removeOverlay()
             stopSelf()
             return@collect
@@ -71,12 +78,16 @@ class PrivacyKeepAliveService : Service() {
 
           if (canDraw) {
             ensureOverlayAttached()
+            val suppressForModernOs =
+              settings.autoHideOnModernAndroid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val showCamera =
               settings.cameraEnabled &&
-                (monitorState.isCameraActive || monitorState.isTestCameraActive)
+                (monitorState.isTestCameraActive ||
+                  (!suppressForModernOs && monitorState.isCameraActive))
             val showMic =
               settings.micEnabled &&
-                (monitorState.isMicActive || monitorState.isTestMicActive)
+                (monitorState.isTestMicActive ||
+                  (!suppressForModernOs && monitorState.isMicActive))
             updateOverlay(settings, showCamera, showMic)
           } else {
             removeOverlay()
@@ -132,6 +143,10 @@ class PrivacyKeepAliveService : Service() {
   override fun onDestroy() {
     PrivacyMonitorManager.setKeepAliveRunning(false)
     removeOverlay()
+    if (!explicitlyStopped && BootStateMirror.isMasterEnabled(applicationContext)) {
+      PrivacyWatchdogJobService.schedule(applicationContext)
+      scheduleSelfRestart()
+    }
     serviceScope.cancel()
     super.onDestroy()
   }
@@ -301,17 +316,30 @@ class PrivacyKeepAliveService : Service() {
     private const val NOTIFICATION_ID = 1042
     private const val RESTART_REQUEST_CODE = 1043
 
+    @Volatile private var explicitlyStopped = false
+
     fun start(context: Context) {
-      val intent = Intent(context.applicationContext, PrivacyKeepAliveService::class.java)
+      val ctx = context.applicationContext
+      explicitlyStopped = false
+      BootStateMirror.setMasterEnabled(ctx, true)
+      PrivacyWatchdogJobService.schedule(ctx)
+      val intent = Intent(ctx, PrivacyKeepAliveService::class.java)
       try {
-        ContextCompat.startForegroundService(context.applicationContext, intent)
-      } catch (_: Throwable) {}
+        ContextCompat.startForegroundService(ctx, intent)
+      } catch (_: Throwable) {
+        // Android 12+ background start restrictions: watchdog JobService will bring it up
+        PrivacyWatchdogJobService.schedule(ctx)
+      }
     }
 
     fun stop(context: Context) {
-      val intent = Intent(context.applicationContext, PrivacyKeepAliveService::class.java)
+      val ctx = context.applicationContext
+      explicitlyStopped = true
+      BootStateMirror.setMasterEnabled(ctx, false)
+      PrivacyWatchdogJobService.cancel(ctx)
+      val intent = Intent(ctx, PrivacyKeepAliveService::class.java)
       try {
-        context.applicationContext.stopService(intent)
+        ctx.stopService(intent)
       } catch (_: Throwable) {}
     }
   }

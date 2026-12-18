@@ -182,19 +182,32 @@ fun MonitorScreen(
           },
           onOpenBatterySettings = {
             try {
-              context.startActivity(
-                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-                  addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-              )
-            } catch (_: Throwable) {
-              context.startActivity(
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+              val intent =
+                if (!isBatteryUnrestricted) {
+                  Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                     Uri.parse("package:${context.packageName}"),
                   )
-                  .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-              )
+                } else {
+                  Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+              context.startActivity(intent)
+            } catch (_: Throwable) {
+              try {
+                context.startActivity(
+                  Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  }
+                )
+              } catch (_: Throwable) {
+                context.startActivity(
+                  Intent(
+                      Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                      Uri.parse("package:${context.packageName}"),
+                    )
+                    .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                )
+              }
             }
           },
           onShowGuide = { showGuideDialog = true },

@@ -17,6 +17,9 @@ import com.example.monitor.HardwareSelfTester
 import com.example.monitor.PrivacyMonitorManager
 import com.example.monitor.PrivacyMonitorState
 import com.example.service.PrivacyKeepAliveService
+import com.example.service.PrivacyWatchdogJobService
+import com.example.shizuku.ShizukuManager
+import com.example.shizuku.ShizukuUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +42,8 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
 
   val monitorState: StateFlow<PrivacyMonitorState> = PrivacyMonitorManager.state
 
+  val shizukuState: StateFlow<ShizukuUiState> = ShizukuManager.state
+
   val accessLogs: StateFlow<List<AccessLogEntity>> =
     logRepo.allLogs.stateIn(
       scope = viewModelScope,
@@ -55,6 +60,9 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
   private val _isBatteryUnrestricted = MutableStateFlow(true)
   val isBatteryUnrestricted: StateFlow<Boolean> = _isBatteryUnrestricted.asStateFlow()
 
+  private val _isWatchdogScheduled = MutableStateFlow(false)
+  val isWatchdogScheduled: StateFlow<Boolean> = _isWatchdogScheduled.asStateFlow()
+
   private val _isProbingHardware = MutableStateFlow(false)
   val isProbingHardware: StateFlow<Boolean> = _isProbingHardware.asStateFlow()
 
@@ -63,6 +71,7 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
 
   init {
     PrivacyMonitorManager.ensureStarted(application)
+    ShizukuManager.init(application)
     refreshSystemPermissions(application)
     viewModelScope.launch {
       val current = settingsRepo.settingsFlow.first()
@@ -78,12 +87,30 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
     _hasOverlayPermission.value = canDraw
     PrivacyMonitorManager.setOverlayPermissionGranted(canDraw)
     _isBatteryUnrestricted.value = PrivacyMonitorManager.isIgnoringBatteryOptimizations(context)
+    ShizukuManager.refreshStatus(context)
 
     viewModelScope.launch {
-      if (settingsRepo.settingsFlow.first().masterEnabled) {
+      val masterEnabled = settingsRepo.settingsFlow.first().masterEnabled
+      if (masterEnabled) {
+        PrivacyWatchdogJobService.schedule(context)
         PrivacyKeepAliveService.start(context)
       }
+      _isWatchdogScheduled.value = PrivacyWatchdogJobService.isScheduled(context)
     }
+  }
+
+  fun requestShizukuPermission() {
+    ShizukuManager.requestPermission()
+  }
+
+  fun runShizukuCommand(command: String, successMsg: String, failedMsg: String) {
+    ShizukuManager.executeShellCommand(command) { ok ->
+      _statusToast.value = if (ok) successMsg else failedMsg
+    }
+  }
+
+  fun clearShizukuOutput() {
+    ShizukuManager.clearOutput()
   }
 
   fun toggleLanguage() {
@@ -117,6 +144,46 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
 
   fun setLogHistoryEnabled(enabled: Boolean) {
     viewModelScope.launch { settingsRepo.setLogHistoryEnabled(enabled) }
+  }
+
+  fun setAutoHideOnModernAndroid(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setAutoHideOnModernAndroid(enabled) }
+  }
+
+  fun setBackgroundAlertEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setBackgroundAlertEnabled(enabled) }
+  }
+
+  fun setAutoApplyShizukuOnBoot(enabled: Boolean) {
+    viewModelScope.launch {
+      settingsRepo.setAutoApplyShizukuOnBoot(enabled)
+      if (enabled) {
+        ShizukuManager.refreshStatus(getApplication())
+      }
+    }
+  }
+
+  fun buildExportLogsJson(): String {
+    val logs = accessLogs.value
+    val sb = StringBuilder()
+    sb.append("[\n")
+    logs.forEachIndexed { index, log ->
+      val safeApp = log.appName.replace("\\", "\\\\").replace("\"", "\\\"")
+      val safePkg = log.packageName.replace("\\", "\\\\").replace("\"", "\\\"")
+      sb.append("  {\n")
+      sb.append("    \"id\": ${log.id},\n")
+      sb.append("    \"sensor\": \"${log.sensorType}\",\n")
+      sb.append("    \"appName\": \"$safeApp\",\n")
+      sb.append("    \"packageName\": \"$safePkg\",\n")
+      sb.append("    \"startedAtMillis\": ${log.startedAtMillis},\n")
+      sb.append("    \"durationMillis\": ${log.durationMillis},\n")
+      sb.append("    \"isSelfTest\": ${log.isSelfTest}\n")
+      sb.append("  }")
+      if (index < logs.lastIndex) sb.append(",")
+      sb.append("\n")
+    }
+    sb.append("]")
+    return sb.toString()
   }
 
   fun setStyle(style: IndicatorStyle) {

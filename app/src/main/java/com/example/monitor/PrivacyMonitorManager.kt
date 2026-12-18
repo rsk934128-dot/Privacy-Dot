@@ -1,8 +1,12 @@
 package com.example.monitor
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
@@ -15,6 +19,9 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.core.app.NotificationCompat
+import com.example.MainActivity
+import com.example.R
 import com.example.data.AccessLogEntity
 import com.example.data.AccessLogRepository
 import com.example.data.AppDatabase
@@ -174,8 +181,13 @@ object PrivacyMonitorManager {
       cameraSessionPkg = current.currentForegroundPackage
       cameraSessionApp = current.currentForegroundAppName
       cameraSessionIsTest = current.currentForegroundPackage == appContext?.packageName
-      if (latestSettings.masterEnabled && latestSettings.cameraEnabled && latestSettings.vibrateOnAccess) {
-        triggerHapticPulse()
+      if (latestSettings.masterEnabled && latestSettings.cameraEnabled) {
+        if (latestSettings.vibrateOnAccess) {
+          triggerHapticPulse()
+        }
+        if (latestSettings.backgroundAlertEnabled && !cameraSessionIsTest) {
+          postSensorAlertNotification(isCamera = true, appName = cameraSessionApp)
+        }
       }
     } else if (prev && !active && cameraSessionStartMillis > 0L) {
       val startedAt = cameraSessionStartMillis
@@ -204,8 +216,13 @@ object PrivacyMonitorManager {
       micSessionPkg = current.currentForegroundPackage
       micSessionApp = current.currentForegroundAppName
       micSessionIsTest = current.currentForegroundPackage == appContext?.packageName
-      if (latestSettings.masterEnabled && latestSettings.micEnabled && latestSettings.vibrateOnAccess) {
-        triggerHapticPulse()
+      if (latestSettings.masterEnabled && latestSettings.micEnabled) {
+        if (latestSettings.vibrateOnAccess) {
+          triggerHapticPulse()
+        }
+        if (latestSettings.backgroundAlertEnabled && !micSessionIsTest) {
+          postSensorAlertNotification(isCamera = false, appName = micSessionApp)
+        }
       }
     } else if (prev && !active && micSessionStartMillis > 0L) {
       val startedAt = micSessionStartMillis
@@ -350,6 +367,59 @@ object PrivacyMonitorManager {
       ) ?: return false
     return enabledSetting.contains(expectedId, ignoreCase = true) ||
       enabledSetting.contains(expectedFullId, ignoreCase = true)
+  }
+
+  private const val ALERT_CHANNEL_ID = "privacy_dot_alert_channel"
+  private const val ALERT_NOTIFICATION_ID_CAM = 2041
+  private const val ALERT_NOTIFICATION_ID_MIC = 2042
+
+  private fun postSensorAlertNotification(isCamera: Boolean, appName: String) {
+    val ctx = appContext ?: return
+    try {
+      val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val channel =
+          NotificationChannel(
+              ALERT_CHANNEL_ID,
+              "Sensor Access Alerts",
+              NotificationManager.IMPORTANCE_DEFAULT,
+            )
+            .apply {
+              description = "Notifies which app just activated your Camera or Microphone."
+              enableVibration(false)
+            }
+        manager.createNotificationChannel(channel)
+      }
+
+      val openIntent =
+        Intent(ctx, MainActivity::class.java).apply {
+          flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+      val pendingOpen =
+        PendingIntent.getActivity(
+          ctx,
+          if (isCamera) 10 else 11,
+          openIntent,
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+      val sensorLabel = if (isCamera) "Camera" else "Microphone"
+      val resolvedApp = appName.ifBlank { "System / Background App" }
+      val notification =
+        NotificationCompat.Builder(ctx, ALERT_CHANNEL_ID)
+          .setSmallIcon(R.mipmap.ic_launcher_round)
+          .setContentTitle("$sensorLabel Accessed")
+          .setContentText("$resolvedApp is using your $sensorLabel")
+          .setAutoCancel(true)
+          .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+          .setContentIntent(pendingOpen)
+          .build()
+
+      manager.notify(
+        if (isCamera) ALERT_NOTIFICATION_ID_CAM else ALERT_NOTIFICATION_ID_MIC,
+        notification,
+      )
+    } catch (_: Throwable) {}
   }
 
   @Suppress("DEPRECATION")

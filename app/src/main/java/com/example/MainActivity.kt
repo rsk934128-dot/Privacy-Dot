@@ -1,5 +1,6 @@
 package com.example
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,9 +27,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +71,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.data.AppLanguage
 import com.example.ui.PrivacyDotViewModel
 import com.example.ui.components.InAppScreenOverlay
+import com.example.ui.screens.AdvancedScreen
 import com.example.ui.screens.CustomizeScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.MonitorScreen
@@ -77,6 +81,7 @@ import com.example.ui.theme.PrivacyDotTheme
 private const val ROUTE_MONITOR = "monitor"
 private const val ROUTE_CUSTOMIZE = "customize"
 private const val ROUTE_HISTORY = "history"
+private const val ROUTE_ADVANCED = "advanced"
 
 private data class NavTab(
   val route: String,
@@ -99,10 +104,12 @@ class MainActivity : ComponentActivity() {
 fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
   val settings by viewModel.settings.collectAsStateWithLifecycle()
   val monitorState by viewModel.monitorState.collectAsStateWithLifecycle()
+  val shizukuState by viewModel.shizukuState.collectAsStateWithLifecycle()
   val accessLogs by viewModel.accessLogs.collectAsStateWithLifecycle()
   val isAccessibilityEnabled by viewModel.isAccessibilityEnabled.collectAsStateWithLifecycle()
   val hasOverlayPermission by viewModel.hasOverlayPermission.collectAsStateWithLifecycle()
   val isBatteryUnrestricted by viewModel.isBatteryUnrestricted.collectAsStateWithLifecycle()
+  val isWatchdogScheduled by viewModel.isWatchdogScheduled.collectAsStateWithLifecycle()
   val isProbingHardware by viewModel.isProbingHardware.collectAsStateWithLifecycle()
   val statusToast by viewModel.statusToast.collectAsStateWithLifecycle()
 
@@ -152,16 +159,27 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
         unselectedIcon = Icons.Outlined.History,
         testTag = "nav_history",
       ),
+      NavTab(
+        route = ROUTE_ADVANCED,
+        label = strings.navAdvanced,
+        selectedIcon = Icons.Filled.Terminal,
+        unselectedIcon = Icons.Outlined.Terminal,
+        testTag = "nav_advanced",
+      ),
     )
 
+  val suppressForModernOs =
+    settings.autoHideOnModernAndroid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
   val showInAppCamera =
     settings.masterEnabled &&
       settings.cameraEnabled &&
-      (monitorState.isCameraActive || monitorState.isTestCameraActive)
+      (monitorState.isTestCameraActive ||
+        (!suppressForModernOs && monitorState.isCameraActive))
   val showInAppMic =
     settings.masterEnabled &&
       settings.micEnabled &&
-      (monitorState.isMicActive || monitorState.isTestMicActive)
+      (monitorState.isTestMicActive ||
+        (!suppressForModernOs && monitorState.isMicActive))
 
   Box(modifier = Modifier.fillMaxSize()) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -343,6 +361,31 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
                 logs = accessLogs,
                 onDeleteLog = viewModel::deleteLog,
                 onClearAllLogs = viewModel::clearAllLogs,
+              )
+            }
+            composable(ROUTE_ADVANCED) {
+              AdvancedScreen(
+                strings = strings,
+                settings = settings,
+                monitorState = monitorState,
+                shizukuState = shizukuState,
+                isWatchdogScheduled = isWatchdogScheduled,
+                logCount = accessLogs.size,
+                onToggleAutoHideModern = viewModel::setAutoHideOnModernAndroid,
+                onToggleBackgroundAlert = viewModel::setBackgroundAlertEnabled,
+                onToggleAutoApplyShizuku = viewModel::setAutoApplyShizukuOnBoot,
+                onRequestShizukuPermission = viewModel::requestShizukuPermission,
+                onRefreshShizuku = viewModel::refreshSystemPermissions,
+                onRunShizukuCommand = { cmd ->
+                  viewModel.runShizukuCommand(
+                    command = cmd,
+                    successMsg = strings.shizukuCmdSuccess,
+                    failedMsg = strings.shizukuCmdFailed,
+                  )
+                },
+                onClearShizukuOutput = viewModel::clearShizukuOutput,
+                onBuildExportJson = viewModel::buildExportLogsJson,
+                onShowMessage = viewModel::showMessage,
               )
             }
           }
