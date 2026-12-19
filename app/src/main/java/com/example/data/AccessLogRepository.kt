@@ -9,5 +9,7 @@ class AccessLogRepository(private val dao: AccessLogDao) {
 
   suspend fun deleteById(id: Long) = dao.deleteLogById(id)
 
+  suspend fun deleteOlderThan(cutoffMillis: Long): Int = dao.deleteOlderThan(cutoffMillis)
+
   suspend fun clearAll() = dao.clearAllLogs()
 }

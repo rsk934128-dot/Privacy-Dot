@@ -42,7 +42,11 @@ class BootAndRestartReceiver : BroadcastReceiver() {
     if (!userUnlocked || action == Intent.ACTION_LOCKED_BOOT_COMPLETED) {
       if (BootStateMirror.isMasterEnabled(ctx)) {
         PrivacyWatchdogJobService.schedule(ctx)
-        PrivacyKeepAliveService.start(ctx)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+          PrivacyWatchdogJobService.scheduleImmediateCheck(ctx)
+        } else {
+          PrivacyKeepAliveService.start(ctx)
+        }
       }
       return
     }
@@ -63,7 +67,12 @@ class BootAndRestartReceiver : BroadcastReceiver() {
         if (enabled) {
           PrivacyWatchdogJobService.schedule(ctx)
           PrivacyMonitorManager.ensureStarted(ctx)
-          PrivacyKeepAliveService.start(ctx)
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            // Android 15/16 blocks direct specialUse FGS launch from boot receivers
+            PrivacyWatchdogJobService.scheduleImmediateCheck(ctx)
+          } else {
+            PrivacyKeepAliveService.start(ctx)
+          }
           ShizukuManager.init(ctx)
           ShizukuManager.refreshStatus(ctx)
         } else {

@@ -18,7 +18,11 @@ class PrivacyWatchdogJobService : JobService() {
     try {
       if (BootStateMirror.isMasterEnabled(ctx)) {
         PrivacyMonitorManager.ensureStarted(ctx)
-        if (!PrivacyMonitorManager.state.value.isKeepAliveRunning) {
+        if (
+          !PrivacyMonitorManager.state.value.isKeepAliveRunning &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM ||
+              PrivacyMonitorManager.state.value.isAccessibilityConnected)
+        ) {
           PrivacyKeepAliveService.start(ctx)
         }
         ShizukuManager.init(ctx)
@@ -32,6 +36,7 @@ class PrivacyWatchdogJobService : JobService() {
 
   companion object {
     private const val WATCHDOG_JOB_ID = 7301
+    private const val IMMEDIATE_BOOT_JOB_ID = 7302
     private const val PERIODIC_INTERVAL_MS = 15L * 60L * 1000L
 
     fun schedule(context: Context) {
@@ -55,11 +60,32 @@ class PrivacyWatchdogJobService : JobService() {
       } catch (_: Throwable) {}
     }
 
+    /**
+     * One-shot JobScheduler handoff for Android 15/16 boot & background restarts where calling
+     * startForegroundService() directly from a BroadcastReceiver can be blocked by the OS.
+     */
+    fun scheduleImmediateCheck(context: Context) {
+      val ctx = context.applicationContext
+      val scheduler = ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+      try {
+        val component = ComponentName(ctx, PrivacyWatchdogJobService::class.java)
+        val job =
+          JobInfo.Builder(IMMEDIATE_BOOT_JOB_ID, component)
+            .setMinimumLatency(2_000L)
+            .setOverrideDeadline(15_000L)
+            .setRequiresCharging(false)
+            .setRequiresDeviceIdle(false)
+            .build()
+        scheduler.schedule(job)
+      } catch (_: Throwable) {}
+    }
+
     fun cancel(context: Context) {
       val ctx = context.applicationContext
       val scheduler = ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
       try {
         scheduler.cancel(WATCHDOG_JOB_ID)
+        scheduler.cancel(IMMEDIATE_BOOT_JOB_ID)
       } catch (_: Throwable) {}
     }
 

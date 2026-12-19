@@ -8,18 +8,27 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AccessLogEntity
 import com.example.data.AccessLogRepository
 import com.example.data.AppDatabase
+import com.example.data.AppFilterMode
 import com.example.data.AppLanguage
+import com.example.data.AppThemeMode
 import com.example.data.IndicatorPosition
 import com.example.data.IndicatorSettings
 import com.example.data.IndicatorStyle
+import com.example.data.LogRetentionPeriod
 import com.example.data.SettingsRepository
+import com.example.data.computeNextMidnightMillis
+import com.example.data.cutoffMillis
 import com.example.monitor.HardwareSelfTester
+import com.example.monitor.InstalledAppItem
+import com.example.monitor.InstalledAppsHelper
 import com.example.monitor.PrivacyMonitorManager
 import com.example.monitor.PrivacyMonitorState
+import com.example.service.PrivacyDotTileService
 import com.example.service.PrivacyKeepAliveService
 import com.example.service.PrivacyWatchdogJobService
 import com.example.shizuku.ShizukuManager
 import com.example.shizuku.ShizukuUiState
+import com.example.widget.PrivacyStatusWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +75,15 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
   private val _isProbingHardware = MutableStateFlow(false)
   val isProbingHardware: StateFlow<Boolean> = _isProbingHardware.asStateFlow()
 
+  private val _installedApps = MutableStateFlow<List<InstalledAppItem>>(emptyList())
+  val installedApps: StateFlow<List<InstalledAppItem>> = _installedApps.asStateFlow()
+
+  private val _isLoadingApps = MutableStateFlow(false)
+  val isLoadingApps: StateFlow<Boolean> = _isLoadingApps.asStateFlow()
+
+  private val _settingsLoaded = MutableStateFlow(false)
+  val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
+
   private val _statusToast = MutableStateFlow<String?>(null)
   val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
 
@@ -75,9 +93,13 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
     refreshSystemPermissions(application)
     viewModelScope.launch {
       val current = settingsRepo.settingsFlow.first()
+      _settingsLoaded.value = true
+      pruneOldLogs(current.logRetentionPeriod)
       if (current.masterEnabled) {
         PrivacyKeepAliveService.start(application)
       }
+      PrivacyDotTileService.requestRefresh(application)
+      PrivacyStatusWidgetProvider.updateAll(application)
     }
   }
 
@@ -120,13 +142,16 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun setMasterEnabled(enabled: Boolean) {
+    val app = getApplication<Application>()
     viewModelScope.launch {
       settingsRepo.setMasterEnabled(enabled)
       if (enabled) {
-        PrivacyKeepAliveService.start(getApplication())
+        PrivacyKeepAliveService.start(app)
       } else {
-        PrivacyKeepAliveService.stop(getApplication())
+        PrivacyKeepAliveService.stop(app)
       }
+      PrivacyDotTileService.requestRefresh(app)
+      PrivacyStatusWidgetProvider.updateAll(app)
     }
   }
 
@@ -154,6 +179,40 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
     viewModelScope.launch { settingsRepo.setBackgroundAlertEnabled(enabled) }
   }
 
+  fun setScreenOffAlertEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setScreenOffAlertEnabled(enabled) }
+  }
+
+  fun toggleWatchlistPackage(packageName: String) {
+    viewModelScope.launch { settingsRepo.toggleWatchlistPackage(packageName) }
+  }
+
+  fun clearWatchlistPackages() {
+    viewModelScope.launch { settingsRepo.clearWatchlistPackages() }
+  }
+
+  fun setLogRetentionPeriod(
+    period: LogRetentionPeriod,
+    prunedMsgFormatter: ((Int) -> String)? = null,
+  ) {
+    viewModelScope.launch {
+      settingsRepo.setLogRetentionPeriod(period)
+      val deleted = pruneOldLogs(period)
+      if (deleted > 0 && prunedMsgFormatter != null) {
+        _statusToast.value = prunedMsgFormatter(deleted)
+      }
+    }
+  }
+
+  private suspend fun pruneOldLogs(period: LogRetentionPeriod): Int {
+    val cutoff = period.cutoffMillis() ?: return 0
+    return try {
+      logRepo.deleteOlderThan(cutoff)
+    } catch (_: Throwable) {
+      0
+    }
+  }
+
   fun setAutoApplyShizukuOnBoot(enabled: Boolean) {
     viewModelScope.launch {
       settingsRepo.setAutoApplyShizukuOnBoot(enabled)
@@ -161,6 +220,96 @@ class PrivacyDotViewModel(application: Application) : AndroidViewModel(applicati
         ShizukuManager.refreshStatus(getApplication())
       }
     }
+  }
+
+  fun setFallbackPollingEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setFallbackPollingEnabled(enabled) }
+  }
+
+  fun setShizukuSensorSyncEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setShizukuSensorSyncEnabled(enabled) }
+  }
+
+  fun setTapOverlayOpensPrivacy(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setTapOverlayOpensPrivacy(enabled) }
+  }
+
+  fun setAutoDimInFullscreen(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setAutoDimInFullscreen(enabled) }
+  }
+
+  fun setThemeMode(mode: AppThemeMode) {
+    viewModelScope.launch { settingsRepo.setThemeMode(mode) }
+  }
+
+  fun setHideSelfTests(hide: Boolean) {
+    viewModelScope.launch { settingsRepo.setHideSelfTests(hide) }
+  }
+
+  fun setOnboardingCompleted(completed: Boolean) {
+    viewModelScope.launch { settingsRepo.setOnboardingCompleted(completed) }
+  }
+
+  fun pauseForDuration(durationMillis: Long) {
+    val app = getApplication<Application>()
+    val until = System.currentTimeMillis() + durationMillis.coerceAtLeast(60_000L)
+    viewModelScope.launch {
+      settingsRepo.setPausedUntilMillis(until)
+      PrivacyDotTileService.requestRefresh(app)
+      PrivacyStatusWidgetProvider.updateAll(app)
+    }
+  }
+
+  fun pauseUntilTomorrow() {
+    val app = getApplication<Application>()
+    val until = computeNextMidnightMillis(System.currentTimeMillis())
+    viewModelScope.launch {
+      settingsRepo.setPausedUntilMillis(until)
+      PrivacyDotTileService.requestRefresh(app)
+      PrivacyStatusWidgetProvider.updateAll(app)
+    }
+  }
+
+  fun resumeFromPause() {
+    val app = getApplication<Application>()
+    viewModelScope.launch {
+      settingsRepo.setPausedUntilMillis(0L)
+      PrivacyDotTileService.requestRefresh(app)
+      PrivacyStatusWidgetProvider.updateAll(app)
+    }
+  }
+
+  fun reRegisterHardwareCallbacks(message: String) {
+    PrivacyMonitorManager.reRegisterCallbacks(getApplication())
+    _statusToast.value = message
+  }
+
+  fun runShizukuSensorSync() {
+    PrivacyMonitorManager.runPrivilegedSensorSync { snapshot ->
+      _statusToast.value = snapshot.summary
+    }
+  }
+
+  fun loadInstalledApps(forceReload: Boolean = false) {
+    if (_isLoadingApps.value) return
+    if (!forceReload && _installedApps.value.isNotEmpty()) return
+    viewModelScope.launch {
+      _isLoadingApps.value = true
+      _installedApps.value = InstalledAppsHelper.loadLaunchableApps(getApplication())
+      _isLoadingApps.value = false
+    }
+  }
+
+  fun setAppFilterMode(mode: AppFilterMode) {
+    viewModelScope.launch { settingsRepo.setAppFilterMode(mode) }
+  }
+
+  fun toggleFilteredPackage(packageName: String) {
+    viewModelScope.launch { settingsRepo.toggleFilteredPackage(packageName) }
+  }
+
+  fun clearFilteredPackages() {
+    viewModelScope.launch { settingsRepo.clearFilteredPackages() }
   }
 
   fun buildExportLogsJson(): String {

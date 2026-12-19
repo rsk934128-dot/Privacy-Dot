@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,12 +51,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -69,12 +73,21 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.AppLanguage
+import com.example.data.AppThemeMode
+import com.example.data.isPaused
+import com.example.data.shouldShowForPackage
+import com.example.service.IndicatorOverlayView
 import com.example.ui.PrivacyDotViewModel
 import com.example.ui.components.InAppScreenOverlay
+import com.example.ui.screens.AdbLabScreen
 import com.example.ui.screens.AdvancedScreen
+import com.example.ui.screens.AppFilterScreen
 import com.example.ui.screens.CustomizeScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.MonitorScreen
+import com.example.ui.screens.SetupWizardScreen
+import com.example.ui.screens.ShizukuScreen
+import com.example.ui.screens.WatchlistScreen
 import com.example.ui.strings.stringsFor
 import com.example.ui.theme.PrivacyDotTheme
 
@@ -82,6 +95,11 @@ private const val ROUTE_MONITOR = "monitor"
 private const val ROUTE_CUSTOMIZE = "customize"
 private const val ROUTE_HISTORY = "history"
 private const val ROUTE_ADVANCED = "advanced"
+private const val ROUTE_APP_FILTER = "app_filter"
+private const val ROUTE_WATCHLIST = "watchlist"
+private const val ROUTE_SHIZUKU = "shizuku"
+private const val ROUTE_ADB_LAB = "adb_lab"
+private const val ROUTE_SETUP_WIZARD = "setup_wizard"
 
 private data class NavTab(
   val route: String,
@@ -95,7 +113,7 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    setContent { PrivacyDotTheme { PrivacyDotApp() } }
+    setContent { PrivacyDotApp() }
   }
 }
 
@@ -111,13 +129,35 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
   val isBatteryUnrestricted by viewModel.isBatteryUnrestricted.collectAsStateWithLifecycle()
   val isWatchdogScheduled by viewModel.isWatchdogScheduled.collectAsStateWithLifecycle()
   val isProbingHardware by viewModel.isProbingHardware.collectAsStateWithLifecycle()
+  val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+  val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
+  val settingsLoaded by viewModel.settingsLoaded.collectAsStateWithLifecycle()
   val statusToast by viewModel.statusToast.collectAsStateWithLifecycle()
 
+  val context = LocalContext.current
   val strings = remember(settings.language) { stringsFor(settings.language) }
   val navController = rememberNavController()
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route ?: ROUTE_MONITOR
   val snackbarHostState = remember { SnackbarHostState() }
+  var didAutoOpenWizard by remember { mutableStateOf(false) }
+
+  val systemDark = isSystemInDarkTheme()
+  val useDarkTheme =
+    when (settings.themeMode) {
+      AppThemeMode.DARK -> true
+      AppThemeMode.LIGHT -> false
+      AppThemeMode.SYSTEM -> systemDark
+    }
+
+  LaunchedEffect(settingsLoaded, settings.onboardingCompleted) {
+    if (settingsLoaded && !settings.onboardingCompleted && !didAutoOpenWizard) {
+      didAutoOpenWizard = true
+      navController.navigate(ROUTE_SETUP_WIZARD) {
+        launchSingleTop = true
+      }
+    }
+  }
 
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
@@ -170,24 +210,31 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
 
   val suppressForModernOs =
     settings.autoHideOnModernAndroid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+  val isPausedNow = settings.isPaused()
+  val allowedForApp =
+    settings.shouldShowForPackage(monitorState.currentForegroundPackage)
   val showInAppCamera =
     settings.masterEnabled &&
+      !isPausedNow &&
       settings.cameraEnabled &&
       (monitorState.isTestCameraActive ||
-        (!suppressForModernOs && monitorState.isCameraActive))
+        (!suppressForModernOs && allowedForApp && monitorState.isCameraActive))
   val showInAppMic =
     settings.masterEnabled &&
+      !isPausedNow &&
       settings.micEnabled &&
       (monitorState.isTestMicActive ||
-        (!suppressForModernOs && monitorState.isMicActive))
+        (!suppressForModernOs && allowedForApp && monitorState.isMicActive))
+  val inWizard = currentRoute == ROUTE_SETUP_WIZARD
 
-  Box(modifier = Modifier.fillMaxSize()) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-      val useRail = maxWidth >= 600.dp
+  PrivacyDotTheme(darkTheme = useDarkTheme) {
+    Box(modifier = Modifier.fillMaxSize()) {
+      BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
 
-      Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        Scaffold(
+          modifier = Modifier.fillMaxSize(),
+          containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
           TopAppBar(
@@ -248,13 +295,18 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
           )
         },
         bottomBar = {
-          if (!useRail) {
+          if (!useRail && !inWizard) {
             NavigationBar(
               containerColor = MaterialTheme.colorScheme.surface,
               windowInsets = WindowInsets.navigationBars,
             ) {
               tabs.forEach { tab ->
-                val selected = currentRoute == tab.route
+                val selected =
+                  currentRoute == tab.route ||
+                    (tab.route == ROUTE_ADVANCED &&
+                      (currentRoute == ROUTE_SHIZUKU ||
+                        currentRoute == ROUTE_ADB_LAB ||
+                        currentRoute == ROUTE_WATCHLIST))
                 NavigationBarItem(
                   selected = selected,
                   onClick = {
@@ -279,14 +331,19 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
         },
       ) { innerPadding ->
         Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-          if (useRail) {
+          if (useRail && !inWizard) {
             NavigationRail(
               containerColor = MaterialTheme.colorScheme.surface,
               modifier = Modifier.fillMaxHeight(),
             ) {
               Spacer(Modifier.weight(1f))
               tabs.forEach { tab ->
-                val selected = currentRoute == tab.route
+                val selected =
+                  currentRoute == tab.route ||
+                    (tab.route == ROUTE_ADVANCED &&
+                      (currentRoute == ROUTE_SHIZUKU ||
+                        currentRoute == ROUTE_ADB_LAB ||
+                        currentRoute == ROUTE_WATCHLIST))
                 NavigationRailItem(
                   selected = selected,
                   onClick = {
@@ -329,6 +386,9 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
                 onToggleMic = viewModel::setMicEnabled,
                 onToggleVibrate = viewModel::setVibrateOnAccess,
                 onToggleLogHistory = viewModel::setLogHistoryEnabled,
+                onPauseForDuration = viewModel::pauseForDuration,
+                onPauseUntilTomorrow = viewModel::pauseUntilTomorrow,
+                onResumeFromPause = viewModel::resumeFromPause,
                 onPreviewLed = viewModel::previewLed,
                 onRunRealCameraProbe = { viewModel.runRealCameraProbe(strings.hardwareUnavailableMsg) },
                 onRunRealMicProbe = { viewModel.runRealMicProbe(strings.hardwareUnavailableMsg) },
@@ -336,6 +396,7 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
                   viewModel.showMessage(strings.permissionDeniedMsg)
                   viewModel.previewLed(cam, mic)
                 },
+                onOpenAppFilter = { navController.navigate(ROUTE_APP_FILTER) },
               )
             }
             composable(ROUTE_CUSTOMIZE) {
@@ -349,6 +410,9 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
                 onChangeVerticalOffset = viewModel::setVerticalOffset,
                 onChangeOpacity = viewModel::setOpacity,
                 onTogglePulse = viewModel::setPulseEnabled,
+                onToggleTapOverlayOpensPrivacy = viewModel::setTapOverlayOpensPrivacy,
+                onToggleAutoDimInFullscreen = viewModel::setAutoDimInFullscreen,
+                onSelectThemeMode = viewModel::setThemeMode,
                 onSelectCameraColor = viewModel::setCameraColor,
                 onSelectMicColor = viewModel::setMicColor,
                 onResetDefaults = viewModel::resetDefaults,
@@ -359,6 +423,10 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
                 strings = strings,
                 settings = settings,
                 logs = accessLogs,
+                onToggleHideSelfTests = viewModel::setHideSelfTests,
+                onSelectRetentionPeriod = { period ->
+                  viewModel.setLogRetentionPeriod(period, strings.prunedLogsMsgFormat)
+                },
                 onDeleteLog = viewModel::deleteLog,
                 onClearAllLogs = viewModel::clearAllLogs,
               )
@@ -373,9 +441,56 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
                 logCount = accessLogs.size,
                 onToggleAutoHideModern = viewModel::setAutoHideOnModernAndroid,
                 onToggleBackgroundAlert = viewModel::setBackgroundAlertEnabled,
-                onToggleAutoApplyShizuku = viewModel::setAutoApplyShizukuOnBoot,
+                onToggleScreenOffAlert = viewModel::setScreenOffAlertEnabled,
+                onToggleFallbackPolling = viewModel::setFallbackPollingEnabled,
+                onReRegisterCallbacks = {
+                  viewModel.reRegisterHardwareCallbacks(strings.reRegisteredMsg)
+                },
+                onOpenShizukuScreen = { navController.navigate(ROUTE_SHIZUKU) },
+                onOpenAdbLabScreen = { navController.navigate(ROUTE_ADB_LAB) },
+                onOpenSetupWizard = { navController.navigate(ROUTE_SETUP_WIZARD) },
+                onOpenWatchlist = { navController.navigate(ROUTE_WATCHLIST) },
+                onBuildExportJson = viewModel::buildExportLogsJson,
+                onOpenAppFilter = { navController.navigate(ROUTE_APP_FILTER) },
+                onShowMessage = viewModel::showMessage,
+              )
+            }
+            composable(ROUTE_SETUP_WIZARD) {
+              SetupWizardScreen(
+                strings = strings,
+                settings = settings,
+                hasOverlayPermission = hasOverlayPermission,
+                isAccessibilityEnabled = isAccessibilityEnabled,
+                isBatteryUnrestricted = isBatteryUnrestricted,
+                onTestLed = { viewModel.previewLed(camera = true, mic = true) },
+                onComplete = {
+                  viewModel.setOnboardingCompleted(true)
+                  navController.navigate(ROUTE_MONITOR) {
+                    popUpTo(ROUTE_SETUP_WIZARD) { inclusive = true }
+                    launchSingleTop = true
+                  }
+                },
+              )
+            }
+            composable(ROUTE_SHIZUKU) {
+              ShizukuScreen(
+                strings = strings,
+                settings = settings,
+                monitorState = monitorState,
+                shizukuState = shizukuState,
                 onRequestShizukuPermission = viewModel::requestShizukuPermission,
                 onRefreshShizuku = viewModel::refreshSystemPermissions,
+                onToggleAutoApplyShizuku = viewModel::setAutoApplyShizukuOnBoot,
+                onToggleShizukuSensorSync = viewModel::setShizukuSensorSyncEnabled,
+                onRunShizukuSensorSync = viewModel::runShizukuSensorSync,
+                onOpenAdbLab = { navController.navigate(ROUTE_ADB_LAB) },
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ROUTE_ADB_LAB) {
+              AdbLabScreen(
+                strings = strings,
+                shizukuState = shizukuState,
                 onRunShizukuCommand = { cmd ->
                   viewModel.runShizukuCommand(
                     command = cmd,
@@ -384,8 +499,34 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
                   )
                 },
                 onClearShizukuOutput = viewModel::clearShizukuOutput,
-                onBuildExportJson = viewModel::buildExportLogsJson,
                 onShowMessage = viewModel::showMessage,
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ROUTE_APP_FILTER) {
+              AppFilterScreen(
+                strings = strings,
+                settings = settings,
+                installedApps = installedApps,
+                isLoadingApps = isLoadingApps,
+                isAccessibilityEnabled = isAccessibilityEnabled,
+                onLoadApps = { viewModel.loadInstalledApps() },
+                onSelectMode = viewModel::setAppFilterMode,
+                onTogglePackage = viewModel::toggleFilteredPackage,
+                onClearAll = viewModel::clearFilteredPackages,
+                onBack = { navController.popBackStack() },
+              )
+            }
+            composable(ROUTE_WATCHLIST) {
+              WatchlistScreen(
+                strings = strings,
+                settings = settings,
+                installedApps = installedApps,
+                isLoadingApps = isLoadingApps,
+                onLoadApps = { viewModel.loadInstalledApps() },
+                onTogglePackage = viewModel::toggleWatchlistPackage,
+                onClearAll = viewModel::clearWatchlistPackages,
+                onBack = { navController.popBackStack() },
               )
             }
           }
@@ -394,11 +535,13 @@ fun PrivacyDotApp(viewModel: PrivacyDotViewModel = viewModel()) {
     }
 
     // Live in-app LED indicator overlay (also visible immediately during previews or probes)
-    InAppScreenOverlay(
-      settings = settings,
-      showCamera = showInAppCamera,
-      showMic = showInAppMic,
-    )
+      InAppScreenOverlay(
+        settings = settings,
+        showCamera = showInAppCamera,
+        showMic = showInAppMic,
+        onTap = { IndicatorOverlayView.openPrivacyControls(context) },
+      )
+    }
   }
 }
 

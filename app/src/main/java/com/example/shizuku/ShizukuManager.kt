@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import com.example.data.BootStateMirror
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -231,9 +232,25 @@ object ShizukuManager {
         if (output.isEmpty()) {
           output.append(if (exitCode == 0) "OK (no output)" else "Exited with code $exitCode")
         }
+        val combinedText = output.toString()
+        if (
+          exitCode != 0 &&
+            shellCmd.contains("camera_mic_icons_enabled") &&
+            (combinedText.contains("SecurityException", ignoreCase = true) ||
+              combinedText.contains("allowlist", ignoreCase = true))
+        ) {
+          output.append(
+            "\n\n[Android ${Build.VERSION.RELEASE}] Google blocks modifying privacy/camera_mic_icons_enabled on stock Android 16+ without root. Our app's keep-alive, AppOps, and Doze commands still work normally."
+          )
+        }
       } catch (t: Throwable) {
         val causeMsg = t.cause?.message ?: t.message ?: t.javaClass.simpleName
         output.append("Error: $causeMsg")
+        if (Build.VERSION.SDK_INT >= 36) {
+          output.append(
+            "\n[Android 16 Tip] Ensure Shizuku Manager v13.6.0+ (from GitHub, not Play Store) is installed and re-paired via Wireless Debugging."
+          )
+        }
         exitCode = -1
       }
 
@@ -246,6 +263,54 @@ object ShizukuManager {
         )
       }
       onFinished?.invoke(exitCode == 0)
+    }
+  }
+
+  /**
+   * Executes a privileged command silently on a background thread without overwriting the user's
+   * interactive terminal console output (used by optional sensor fallback probes).
+   */
+  fun runSilentShellCommand(rawCommand: String, onResult: (success: Boolean, output: String) -> Unit) {
+    val shellCmd = rawCommand.trim().removePrefix("adb shell ").trim()
+    if (shellCmd.isEmpty()) {
+      onResult(false, "Empty command")
+      return
+    }
+    val current = _state.value
+    if (!current.isRunning || !current.isPermissionGranted) {
+      onResult(false, "Shizuku not ready")
+      return
+    }
+
+    scope.launch {
+      try {
+        val method =
+          Shizuku::class.java.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java,
+            Array<String>::class.java,
+            String::class.java,
+          )
+        method.isAccessible = true
+        val process =
+          method.invoke(null, arrayOf("sh", "-c", shellCmd), null, null) as? Process
+            ?: throw IllegalStateException("Failed to create Shizuku process")
+
+        val stdOut = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
+        val stdErr = BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
+        val exitCode = process.waitFor()
+        val combined =
+          buildString {
+            if (stdOut.isNotBlank()) append(stdOut.trim())
+            if (stdErr.isNotBlank()) {
+              if (isNotEmpty()) append("\n")
+              append(stdErr.trim())
+            }
+          }
+        onResult(exitCode == 0, combined)
+      } catch (t: Throwable) {
+        onResult(false, t.cause?.message ?: t.message ?: t.javaClass.simpleName)
+      }
     }
   }
 

@@ -17,6 +17,9 @@ interface AccessLogDao {
   @Query("DELETE FROM access_logs WHERE id = :id")
   suspend fun deleteLogById(id: Long)
 
+  @Query("DELETE FROM access_logs WHERE startedAtMillis < :cutoffMillis")
+  suspend fun deleteOlderThan(cutoffMillis: Long): Int
+
   @Query("DELETE FROM access_logs")
   suspend fun clearAllLogs()
 }

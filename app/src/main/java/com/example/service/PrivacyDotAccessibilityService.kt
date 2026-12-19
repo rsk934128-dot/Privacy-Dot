@@ -3,7 +3,9 @@ package com.example.service
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.os.Build
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -12,6 +14,8 @@ import android.view.accessibility.AccessibilityEvent
 import com.example.data.IndicatorPosition
 import com.example.data.IndicatorSettings
 import com.example.data.SettingsRepository
+import com.example.data.isPaused
+import com.example.data.shouldShowForPackage
 import com.example.monitor.PrivacyMonitorManager
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +33,7 @@ class PrivacyDotAccessibilityService : AccessibilityService() {
   private var overlayView: IndicatorOverlayView? = null
   private var layoutParams: WindowManager.LayoutParams? = null
   private val appLabelCache = mutableMapOf<String, String>()
+  @Volatile private var currentSettings = IndicatorSettings()
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -38,7 +43,16 @@ class PrivacyDotAccessibilityService : AccessibilityService() {
     val wm = getSystemService(WINDOW_SERVICE) as? WindowManager ?: return
     windowManager = wm
 
-    val view = IndicatorOverlayView(this)
+    val view =
+      IndicatorOverlayView(this).apply {
+        contentDescription = "Privacy indicator. Tap to open Privacy Controls"
+        isClickable = true
+        setOnClickListener {
+          if (currentSettings.tapOverlayOpensPrivacy) {
+            IndicatorOverlayView.openPrivacyControls(this@PrivacyDotAccessibilityService)
+          }
+        }
+      }
     val params =
       WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -49,7 +63,16 @@ class PrivacyDotAccessibilityService : AccessibilityService() {
           WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
           WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,
-      )
+      ).apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+          fitInsetsTypes = 0
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+      }
     layoutParams = params
     overlayView = view
 
@@ -70,26 +93,31 @@ class PrivacyDotAccessibilityService : AccessibilityService() {
           monitorState to settings
         }
         .collect { (monitorState, settings) ->
+          currentSettings = settings
           // If PrivacyKeepAliveService is actively drawing via SYSTEM_ALERT_WINDOW, hide this
           // secondary overlay to avoid duplicate dots while keeping app-name tracking active.
           val keepAliveDrawsOverlay =
             monitorState.isKeepAliveRunning && Settings.canDrawOverlays(this@PrivacyDotAccessibilityService)
           val suppressForModernOs =
-            settings.autoHideOnModernAndroid &&
-              android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+            settings.autoHideOnModernAndroid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+          val isPausedNow = settings.isPaused()
+          val allowedForApp =
+            settings.shouldShowForPackage(monitorState.currentForegroundPackage)
 
           val showCamera =
             !keepAliveDrawsOverlay &&
               settings.masterEnabled &&
+              !isPausedNow &&
               settings.cameraEnabled &&
               (monitorState.isTestCameraActive ||
-                (!suppressForModernOs && monitorState.isCameraActive))
+                (!suppressForModernOs && allowedForApp && monitorState.isCameraActive))
           val showMic =
             !keepAliveDrawsOverlay &&
               settings.masterEnabled &&
+              !isPausedNow &&
               settings.micEnabled &&
               (monitorState.isTestMicActive ||
-                (!suppressForModernOs && monitorState.isMicActive))
+                (!suppressForModernOs && allowedForApp && monitorState.isMicActive))
 
           updateOverlay(settings, showCamera, showMic)
         }
@@ -129,7 +157,20 @@ class PrivacyDotAccessibilityService : AccessibilityService() {
       if (settings.position == IndicatorPosition.TOP_CENTER) 0 else dpToPx(settings.horizontalOffsetDp)
     params.y = dpToPx(settings.verticalOffsetDp + 24f)
 
-    view.update(settings, showCamera, showMic)
+    val makeTouchable = settings.tapOverlayOpensPrivacy && (showCamera || showMic)
+    params.flags =
+      if (makeTouchable) {
+        params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+      } else {
+        params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+      }
+    view.isClickable = makeTouchable
+
+    val isLandscape =
+      resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val compactFullscreen = settings.autoDimInFullscreen && isLandscape
+
+    view.update(settings, showCamera, showMic, compactFullscreen)
     try {
       if (view.isAttachedToWindow) {
         wm.updateViewLayout(view, params)

@@ -31,18 +31,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,6 +85,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.IndicatorSettings
+import com.example.data.formatRemainingPause
+import com.example.data.isPaused
 import com.example.monitor.PrivacyMonitorState
 import com.example.ui.strings.AppStrings
 
@@ -95,14 +104,28 @@ fun MonitorScreen(
   onToggleMic: (Boolean) -> Unit,
   onToggleVibrate: (Boolean) -> Unit,
   onToggleLogHistory: (Boolean) -> Unit,
+  onPauseForDuration: (Long) -> Unit,
+  onPauseUntilTomorrow: () -> Unit,
+  onResumeFromPause: () -> Unit,
   onPreviewLed: (camera: Boolean, mic: Boolean) -> Unit,
   onRunRealCameraProbe: () -> Unit,
   onRunRealMicProbe: () -> Unit,
   onPermissionDeniedFallback: (camera: Boolean, mic: Boolean) -> Unit,
+  onOpenAppFilter: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
   var showGuideDialog by remember { mutableStateOf(false) }
+  var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+  LaunchedEffect(settings.pausedUntilMillis) {
+    nowMillis = System.currentTimeMillis()
+    while (settings.pausedUntilMillis > System.currentTimeMillis()) {
+      delay(15_000L)
+      nowMillis = System.currentTimeMillis()
+    }
+  }
+  val isCurrentlyPaused = settings.isPaused(nowMillis)
 
   val notifPermLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -222,8 +245,8 @@ fun MonitorScreen(
         ) {
           SensorStatusTile(
             title = strings.cameraLabel,
-            active = cameraActive,
-            paused = !settings.masterEnabled || !settings.cameraEnabled,
+            active = cameraActive && !isCurrentlyPaused,
+            paused = !settings.masterEnabled || isCurrentlyPaused || !settings.cameraEnabled,
             activeText = strings.activeNow,
             idleText = strings.idleNow,
             pausedText = strings.pausedLabel,
@@ -233,8 +256,8 @@ fun MonitorScreen(
           )
           SensorStatusTile(
             title = strings.micLabel,
-            active = micActive,
-            paused = !settings.masterEnabled || !settings.micEnabled,
+            active = micActive && !isCurrentlyPaused,
+            paused = !settings.masterEnabled || isCurrentlyPaused || !settings.micEnabled,
             activeText = strings.activeNow,
             idleText = strings.idleNow,
             pausedText = strings.pausedLabel,
@@ -460,6 +483,139 @@ fun MonitorScreen(
               onCheckedChange = onToggleLogHistory,
               testTag = "save_log_switch",
             )
+            if (settings.masterEnabled) {
+              HorizontalDivider(
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+              )
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Timer,
+                    contentDescription = strings.pauseTimerTitle,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Text(strings.pauseTimerTitle, style = MaterialTheme.typography.titleSmall)
+                }
+
+                if (isCurrentlyPaused) {
+                  val remaining = formatRemainingPause(settings.pausedUntilMillis - nowMillis)
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.PauseCircle,
+                      contentDescription = strings.pausedBannerTitle,
+                      tint = MaterialTheme.colorScheme.secondary,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = strings.pausedBannerTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                      )
+                      Text(
+                        text = remaining,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                    FilledTonalButton(
+                      onClick = onResumeFromPause,
+                      modifier = Modifier.minimumInteractiveComponentSize().testTag("resume_pause_btn"),
+                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                      Text(strings.resumeNowBtn, style = MaterialTheme.typography.labelMedium)
+                    }
+                  }
+                } else {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    FilterChip(
+                      selected = false,
+                      onClick = { onPauseForDuration(15L * 60L * 1000L) },
+                      label = { Text(strings.pause15mLabel) },
+                      modifier = Modifier.minimumInteractiveComponentSize().testTag("pause_15m_chip"),
+                    )
+                    FilterChip(
+                      selected = false,
+                      onClick = { onPauseForDuration(60L * 60L * 1000L) },
+                      label = { Text(strings.pause1hLabel) },
+                      modifier = Modifier.minimumInteractiveComponentSize().testTag("pause_1h_chip"),
+                    )
+                    FilterChip(
+                      selected = false,
+                      onClick = onPauseUntilTomorrow,
+                      label = { Text(strings.pauseTomorrowLabel) },
+                      modifier = Modifier.minimumInteractiveComponentSize().testTag("pause_tomorrow_chip"),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 5. Per-App Indicator Rules Card
+      item {
+        Card(
+          shape = RoundedCornerShape(22.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Box(
+              modifier =
+                Modifier.size(40.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(MaterialTheme.colorScheme.primaryContainer),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Apps,
+                contentDescription = strings.appFilterCardTitle,
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(strings.appFilterCardTitle, style = MaterialTheme.typography.titleMedium)
+              Text(
+                text =
+                  if (settings.filteredPackages.isNotEmpty())
+                    strings.appFilterSelectedFormat(settings.filteredPackages.size)
+                  else strings.appFilterCardSubtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            FilledTonalButton(
+              onClick = onOpenAppFilter,
+              modifier =
+                Modifier.minimumInteractiveComponentSize().testTag("open_app_filter_monitor_btn"),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+              Text(strings.appFilterOpenBtn, style = MaterialTheme.typography.labelMedium)
+            }
           }
         }
       }
@@ -648,6 +804,66 @@ private fun ServiceHeroCard(
           onClick = onOpenBatterySettings,
           testTag = "battery_opt_btn",
         )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isAccessibilityEnabled) {
+          val context = LocalContext.current
+          Column(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+                .border(
+                  1.dp,
+                  MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f),
+                  RoundedCornerShape(14.dp),
+                )
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.Top,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.WarningAmber,
+                contentDescription = strings.restrictedSettingsTitle,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(18.dp),
+              )
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = strings.restrictedSettingsTitle,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = strings.restrictedSettingsDesc,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+            OutlinedButton(
+              onClick = {
+                try {
+                  context.startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}"),
+                      )
+                      .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                  )
+                } catch (_: Throwable) {}
+              },
+              modifier =
+                Modifier.fillMaxWidth()
+                  .minimumInteractiveComponentSize()
+                  .testTag("open_app_info_restricted_btn"),
+            ) {
+              Text(strings.openAppInfoBtn)
+            }
+          }
+        }
 
         OutlinedButton(
           onClick = onShowGuide,

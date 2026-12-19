@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -192,6 +194,7 @@ fun InAppScreenOverlay(
   settings: IndicatorSettings,
   showCamera: Boolean,
   showMic: Boolean,
+  onTap: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -216,7 +219,15 @@ fun InAppScreenOverlay(
       enter = fadeIn() + scaleIn(initialScale = 0.7f),
       exit = fadeOut() + scaleOut(targetScale = 0.7f),
     ) {
-      IndicatorLedBadge(settings = settings, showCamera = showCamera, showMic = showMic)
+      val badgeModifier =
+        if (settings.tapOverlayOpensPrivacy && onTap != null) {
+          Modifier.minimumInteractiveComponentSize().clickable(onClick = onTap)
+        } else {
+          Modifier
+        }
+      Box(modifier = badgeModifier, contentAlignment = Alignment.Center) {
+        IndicatorLedBadge(settings = settings, showCamera = showCamera, showMic = showMic)
+      }
     }
   }
 }

@@ -2,4 +2,8 @@
     <string name="app_name">Privacy Dot</string>
     <string name="accessibility_service_label">Privacy Dot Indicator</string>
     <string name="accessibility_service_description">Shows a glowing privacy indicator light on screen whenever any app accesses your Camera or Microphone. Never reads screen content or records audio/video.</string>
+    <string name="widget_status_label">Privacy Dot Status</string>
+    <string name="widget_status_description">Shows live monitoring status, today\'s camera and mic counts, and a quick Pause/Resume button.</string>
+    <string name="widget_cam_desc">Camera count</string>
+    <string name="widget_mic_desc">Microphone count</string>
 </resources>

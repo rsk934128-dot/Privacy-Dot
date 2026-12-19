@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.AppThemeMode
 import com.example.data.IndicatorPosition
 import com.example.data.IndicatorSettings
 import com.example.data.IndicatorStyle
@@ -67,6 +68,9 @@ fun CustomizeScreen(
   onChangeVerticalOffset: (Float) -> Unit,
   onChangeOpacity: (Float) -> Unit,
   onTogglePulse: (Boolean) -> Unit,
+  onToggleTapOverlayOpensPrivacy: (Boolean) -> Unit,
+  onToggleAutoDimInFullscreen: (Boolean) -> Unit,
+  onSelectThemeMode: (AppThemeMode) -> Unit,
   onSelectCameraColor: (Long) -> Unit,
   onSelectMicColor: (Long) -> Unit,
   onResetDefaults: () -> Unit,
@@ -84,6 +88,46 @@ fun CustomizeScreen(
           previewLabel = strings.livePreviewLabel,
           modifier = Modifier.testTag("phone_preview_mockup"),
         )
+      }
+
+      // App Theme Mode (Dark LED / Light / System)
+      item {
+        Card(
+          shape = RoundedCornerShape(22.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(strings.themeModeTitle, style = MaterialTheme.typography.titleMedium)
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              listOf(
+                AppThemeMode.DARK to strings.themeDarkLabel,
+                AppThemeMode.LIGHT to strings.themeLightLabel,
+                AppThemeMode.SYSTEM to strings.themeSystemLabel,
+              ).forEach { (mode, label) ->
+                FilterChip(
+                  selected = settings.themeMode == mode,
+                  onClick = { onSelectThemeMode(mode) },
+                  label = { Text(label) },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                      selectedLabelColor = MaterialTheme.colorScheme.primary,
+                    ),
+                  modifier =
+                    Modifier.minimumInteractiveComponentSize()
+                      .testTag("theme_mode_${mode.name.lowercase()}"),
+                )
+              }
+            }
+          }
+        }
       }
 
       // Style & Position
@@ -206,6 +250,46 @@ fun CustomizeScreen(
                 checked = settings.pulseEnabled,
                 onCheckedChange = onTogglePulse,
                 modifier = Modifier.testTag("pulse_switch"),
+              )
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(strings.tapOverlayTitle, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                  strings.tapOverlayDesc,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = settings.tapOverlayOpensPrivacy,
+                onCheckedChange = onToggleTapOverlayOpensPrivacy,
+                modifier = Modifier.testTag("tap_overlay_privacy_switch"),
+              )
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(strings.autoDimFullscreenTitle, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                  strings.autoDimFullscreenDesc,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = settings.autoDimInFullscreen,
+                onCheckedChange = onToggleAutoDimInFullscreen,
+                modifier = Modifier.testTag("auto_dim_fullscreen_switch"),
               )
             }
           }

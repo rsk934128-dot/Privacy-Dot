@@ -21,6 +21,7 @@ class IndicatorOverlayView(context: Context) : View(context) {
   private var settings = IndicatorSettings()
   private var cameraActive = false
   private var micActive = false
+  private var compactFullscreen = false
   private var pulseFraction = 0.5f
 
   private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -56,10 +57,16 @@ class IndicatorOverlayView(context: Context) : View(context) {
       }
     }
 
-  fun update(settings: IndicatorSettings, cameraActive: Boolean, micActive: Boolean) {
+  fun update(
+    settings: IndicatorSettings,
+    cameraActive: Boolean,
+    micActive: Boolean,
+    compactFullscreen: Boolean = false,
+  ) {
     this.settings = settings
     this.cameraActive = cameraActive
     this.micActive = micActive
+    this.compactFullscreen = compactFullscreen
 
     val anyActive = cameraActive || micActive
     visibility = if (anyActive) VISIBLE else GONE
@@ -89,19 +96,19 @@ class IndicatorOverlayView(context: Context) : View(context) {
       setMeasuredDimension(1, 1)
       return
     }
-    val base = dp(settings.dotSizeDp)
-    val glowPad = dp(8f)
+    val base = dp(computeEffectiveDotSize(settings.dotSizeDp, compactFullscreen))
+    val glowPad = dp(if (compactFullscreen) 5f else 8f)
     when (settings.style) {
       IndicatorStyle.DOT,
       IndicatorStyle.RING -> {
         val itemSize = base + glowPad
-        val gap = if (activeCount > 1) dp(6f) else 0f
+        val gap = if (activeCount > 1) dp(if (compactFullscreen) 4f else 6f) else 0f
         val width = (itemSize * activeCount + gap).roundToInt()
         val height = itemSize.roundToInt()
         setMeasuredDimension(width, height)
       }
       IndicatorStyle.PILL -> {
-        val pillHeight = max(base + dp(10f), dp(22f))
+        val pillHeight = max(base + dp(if (compactFullscreen) 7f else 10f), dp(if (compactFullscreen) 17f else 22f))
         val slotWidth = pillHeight
         val gap = if (activeCount > 1) dp(4f) else 0f
         val hPad = dp(10f)
@@ -120,14 +127,14 @@ class IndicatorOverlayView(context: Context) : View(context) {
     }
     if (activeColors.isEmpty()) return
 
-    val alphaFactor = settings.opacity.coerceIn(0.4f, 1.0f)
-    val base = dp(settings.dotSizeDp)
-    val glowPad = dp(8f)
+    val alphaFactor = computeEffectiveOpacity(settings.opacity, compactFullscreen)
+    val base = dp(computeEffectiveDotSize(settings.dotSizeDp, compactFullscreen))
+    val glowPad = dp(if (compactFullscreen) 5f else 8f)
 
     when (settings.style) {
       IndicatorStyle.DOT -> {
         val itemSize = base + glowPad
-        val gap = dp(6f)
+        val gap = dp(if (compactFullscreen) 4f else 6f)
         activeColors.forEachIndexed { idx, (_, color) ->
           val cx = idx * (itemSize + gap) + itemSize / 2f
           val cy = height / 2f
@@ -136,7 +143,7 @@ class IndicatorOverlayView(context: Context) : View(context) {
       }
       IndicatorStyle.RING -> {
         val itemSize = base + glowPad
-        val gap = dp(6f)
+        val gap = dp(if (compactFullscreen) 4f else 6f)
         activeColors.forEachIndexed { idx, (_, color) ->
           val cx = idx * (itemSize + gap) + itemSize / 2f
           val cy = height / 2f
@@ -144,7 +151,7 @@ class IndicatorOverlayView(context: Context) : View(context) {
         }
       }
       IndicatorStyle.PILL -> {
-        val pillHeight = max(base + dp(10f), dp(22f))
+        val pillHeight = max(base + dp(if (compactFullscreen) 7f else 10f), dp(if (compactFullscreen) 17f else 22f))
         val margin = glowPad / 2f
         pillRect.set(margin, margin, width - margin, margin + pillHeight)
         val corner = pillHeight / 2f
@@ -260,5 +267,32 @@ class IndicatorOverlayView(context: Context) : View(context) {
     val origA = Color.alpha(color)
     val newA = (origA * factor).roundToInt().coerceIn(0, 255)
     return Color.argb(newA, Color.red(color), Color.green(color), Color.blue(color))
+  }
+
+  companion object {
+    internal fun computeEffectiveDotSize(baseDp: Float, compact: Boolean): Float =
+      if (compact) (baseDp * 0.72f).coerceAtLeast(6f) else baseDp
+
+    internal fun computeEffectiveOpacity(baseOpacity: Float, compact: Boolean): Float =
+      if (compact) (baseOpacity * 0.55f).coerceIn(0.28f, 1.0f) else baseOpacity.coerceIn(0.4f, 1.0f)
+
+    fun openPrivacyControls(context: Context) {
+      val candidates =
+        listOf(
+          android.content.Intent(android.provider.Settings.ACTION_PRIVACY_SETTINGS),
+          android.content.Intent(android.provider.Settings.ACTION_SETTINGS),
+          android.content.Intent(context, com.example.MainActivity::class.java),
+        )
+      for (intent in candidates) {
+        intent.addFlags(
+          android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+            android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+        )
+        try {
+          context.startActivity(intent)
+          return
+        } catch (_: Throwable) {}
+      }
+    }
   }
 }

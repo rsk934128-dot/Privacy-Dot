@@ -1,17 +1,17 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,30 +26,31 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.ToggleOn
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -57,7 +58,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,31 +71,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.example.BuildConfig
+import com.example.data.AppLanguage
 import com.example.data.IndicatorSettings
 import com.example.monitor.OemBrand
 import com.example.monitor.OemHelper
 import com.example.monitor.PrivacyMonitorState
-import com.example.shizuku.ShizukuManager
 import com.example.shizuku.ShizukuUiState
 import com.example.ui.strings.AppStrings
-
-private data class AdbCommandItem(
-  val title: String,
-  val description: String,
-  val command: String,
-  val badgeText: String,
-  val isWarning: Boolean = false,
-  val testTag: String,
-)
 
 @Composable
 fun AdvancedScreen(
@@ -103,77 +90,38 @@ fun AdvancedScreen(
   logCount: Int,
   onToggleAutoHideModern: (Boolean) -> Unit,
   onToggleBackgroundAlert: (Boolean) -> Unit,
-  onToggleAutoApplyShizuku: (Boolean) -> Unit,
-  onRequestShizukuPermission: () -> Unit,
-  onRefreshShizuku: () -> Unit,
-  onRunShizukuCommand: (String) -> Unit,
-  onClearShizukuOutput: () -> Unit,
+  onToggleScreenOffAlert: (Boolean) -> Unit,
+  onToggleFallbackPolling: (Boolean) -> Unit,
+  onReRegisterCallbacks: () -> Unit,
+  onOpenShizukuScreen: () -> Unit,
+  onOpenAdbLabScreen: () -> Unit,
+  onOpenSetupWizard: () -> Unit,
+  onOpenWatchlist: () -> Unit,
   onBuildExportJson: () -> String,
+  onOpenAppFilter: () -> Unit,
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
-  val pkg = context.packageName
   val hasBuiltInSystemDot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
   val androidReleaseLabel = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-  val deviceModel = remember { "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}" }
+  val deviceModel = remember {
+    "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
+  }
 
-  val adbCommands =
-    remember(strings, pkg) {
-      listOf(
-        AdbCommandItem(
-          title = strings.adbWhitelistTitle,
-          description = strings.adbWhitelistDesc,
-          command = "adb shell dumpsys deviceidle whitelist +$pkg",
-          badgeText = "ALL OS",
-          testTag = "copy_adb_whitelist",
-        ),
-        AdbCommandItem(
-          title = strings.adbAppOpsTitle,
-          description = strings.adbAppOpsDesc,
-          command =
-            "adb shell cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow && cmd appops set $pkg SYSTEM_ALERT_WINDOW allow",
-          badgeText = "OEM FIX",
-          testTag = "copy_adb_appops",
-        ),
-        AdbCommandItem(
-          title = strings.adbStandbyTitle,
-          description = strings.adbStandbyDesc,
-          command = "adb shell am set-standby-bucket $pkg active",
-          badgeText = "ALL OS",
-          testTag = "copy_adb_standby",
-        ),
-        AdbCommandItem(
-          title = strings.adbAccessibilityTitle,
-          description = strings.adbAccessibilityDesc,
-          command =
-            "adb shell settings put secure enabled_accessibility_services $pkg/com.example.service.PrivacyDotAccessibilityService",
-          badgeText = "OLD OS",
-          testTag = "copy_adb_accessibility",
-        ),
-        AdbCommandItem(
-          title = strings.adbInspectTitle,
-          description = strings.adbInspectDesc,
-          command = "adb shell device_config get privacy camera_mic_icons_enabled",
-          badgeText = "API 31+",
-          testTag = "copy_adb_inspect",
-        ),
-        AdbCommandItem(
-          title = strings.adbHideDotTitle,
-          description = strings.adbHideDotDesc,
-          command = "adb shell device_config put privacy camera_mic_icons_enabled false default",
-          badgeText = "12 / 13",
-          isWarning = true,
-          testTag = "copy_adb_hide",
-        ),
-        AdbCommandItem(
-          title = strings.adbRestoreDotTitle,
-          description = strings.adbRestoreDotDesc,
-          command = "adb shell device_config put privacy camera_mic_icons_enabled true default",
-          badgeText = "RESTORE",
-          testTag = "copy_adb_restore",
-        ),
-      )
+  val shizukuReady = shizukuState.isRunning && shizukuState.isPermissionGranted
+  val shizukuStatusText =
+    when {
+      shizukuReady -> strings.shizukuConnected
+      shizukuState.isRunning -> strings.shizukuNeedPermission
+      shizukuState.isInstalled -> strings.shizukuStopped
+      else -> strings.shizukuNotInstalled
+    }
+  val shizukuAccent =
+    when {
+      shizukuReady -> MaterialTheme.colorScheme.primary
+      shizukuState.isRunning -> MaterialTheme.colorScheme.secondary
+      else -> MaterialTheme.colorScheme.tertiary
     }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -212,7 +160,6 @@ fun AdvancedScreen(
               Text(
                 text = strings.advancedHeaderTitle,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
                 text = strings.advancedHeaderSubtitle,
@@ -224,18 +171,31 @@ fun AdvancedScreen(
         }
       }
 
-      // 0. Shizuku Privileged Bridge Card
+      // Dedicated Power-User Tool Navigation Cards (Shizuku & ADB Lab)
       item {
-        ShizukuStatusCard(
-          strings = strings,
-          shizukuState = shizukuState,
-          onOpenOrInstall = { ShizukuManager.openShizukuOrDownload(context) },
-          onRequestPermission = onRequestShizukuPermission,
-          onRefresh = onRefreshShizuku,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          HubNavigationCard(
+            icon = Icons.Filled.Bolt,
+            accent = shizukuAccent,
+            title = strings.shizukuTitle,
+            subtitle = strings.shizukuHubSubtitle,
+            badgeText = shizukuStatusText,
+            testTag = "open_shizuku_screen_btn",
+            onClick = onOpenShizukuScreen,
+          )
+          HubNavigationCard(
+            icon = Icons.Filled.Terminal,
+            accent = MaterialTheme.colorScheme.secondary,
+            title = strings.adbLabTitle,
+            subtitle = strings.adbLabHubSubtitle,
+            badgeText = strings.openToolLabel,
+            testTag = "open_adb_lab_screen_btn",
+            onClick = onOpenAdbLabScreen,
+          )
+        }
       }
 
-      // 1. Device Diagnostics Card
+      // Device Diagnostics Card
       item {
         Card(
           shape = RoundedCornerShape(22.dp),
@@ -292,7 +252,16 @@ fun AdvancedScreen(
         }
       }
 
-      // 1b. OEM Survival Guide (Tecno/Infinix/itel, Xiaomi, Oppo/Realme, Vivo, Samsung, Huawei)
+      // Android 16 Multi-Layer Detection Engine Health Card
+      item {
+        DetectionEngineCard(
+          strings = strings,
+          monitorState = monitorState,
+          onReRegisterCallbacks = onReRegisterCallbacks,
+        )
+      }
+
+      // OEM Survival Guide Card
       item {
         OemSurvivalCard(
           strings = strings,
@@ -300,7 +269,7 @@ fun AdvancedScreen(
         )
       }
 
-      // 2. Smart Behavior Toggles
+      // Core Smart Behavior Toggles
       item {
         Card(
           shape = RoundedCornerShape(22.dp),
@@ -332,25 +301,28 @@ fun AdvancedScreen(
               testTag = "background_alert_switch",
             )
             AdvancedToggleRow(
-              icon = Icons.Filled.Bolt,
-              iconTint = MaterialTheme.colorScheme.primary,
-              title = strings.autoApplyShizukuTitle,
-              subtitle = strings.autoApplyShizukuDesc,
-              checked = settings.autoApplyShizukuOnBoot,
-              onCheckedChange = onToggleAutoApplyShizuku,
-              testTag = "auto_apply_shizuku_switch",
+              icon = Icons.Filled.Security,
+              iconTint = MaterialTheme.colorScheme.error,
+              title = strings.screenOffAlertTitle,
+              subtitle = strings.screenOffAlertDesc,
+              checked = settings.screenOffAlertEnabled,
+              onCheckedChange = onToggleScreenOffAlert,
+              testTag = "screen_off_alert_switch",
             )
-            Text(
-              text = strings.rebootShizukuNote,
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+            AdvancedToggleRow(
+              icon = Icons.Filled.Sensors,
+              iconTint = MaterialTheme.colorScheme.primary,
+              title = strings.fallbackPollToggleTitle,
+              subtitle = strings.fallbackPollToggleDesc,
+              checked = settings.fallbackPollingEnabled,
+              onCheckedChange = onToggleFallbackPolling,
+              testTag = "fallback_polling_switch",
             )
           }
         }
       }
 
-      // 3. System Shortcuts, Quick Settings Tile Tip & JSON Log Export
+      // System Shortcuts, Per-App Rules, Quick Settings Tile Tip & JSON Export
       item {
         Card(
           shape = RoundedCornerShape(22.dp),
@@ -362,6 +334,39 @@ fun AdvancedScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             Text(strings.systemShortcutsTitle, style = MaterialTheme.typography.titleMedium)
+
+            ShortcutActionButton(
+              icon = Icons.Filled.RocketLaunch,
+              title = strings.setupWizardOpenBtn,
+              subtitle = strings.setupWizardOpenDesc,
+              accent = MaterialTheme.colorScheme.secondary,
+              testTag = "open_setup_wizard_btn",
+              onClick = onOpenSetupWizard,
+            )
+
+            ShortcutActionButton(
+              icon = Icons.Filled.Security,
+              title = strings.watchlistCardTitle,
+              subtitle =
+                if (settings.watchlistPackages.isNotEmpty())
+                  strings.watchlistSelectedFormat(settings.watchlistPackages.size)
+                else strings.watchlistCardSubtitle,
+              accent = MaterialTheme.colorScheme.error,
+              testTag = "open_watchlist_btn",
+              onClick = onOpenWatchlist,
+            )
+
+            ShortcutActionButton(
+              icon = Icons.Filled.Apps,
+              title = strings.appFilterCardTitle,
+              subtitle =
+                if (settings.filteredPackages.isNotEmpty())
+                  strings.appFilterSelectedFormat(settings.filteredPackages.size)
+                else strings.appFilterCardSubtitle,
+              accent = MaterialTheme.colorScheme.primary,
+              testTag = "open_app_filter_advanced_btn",
+              onClick = onOpenAppFilter,
+            )
 
             ShortcutActionButton(
               icon = Icons.Filled.AdminPanelSettings,
@@ -408,10 +413,7 @@ fun AdvancedScreen(
                 tint = MaterialTheme.colorScheme.primary,
               )
               Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = strings.quickTileTipTitle,
-                  style = MaterialTheme.typography.labelLarge,
-                )
+                Text(strings.quickTileTipTitle, style = MaterialTheme.typography.labelLarge)
                 Text(
                   text = strings.quickTileTipDesc,
                   style = MaterialTheme.typography.bodyMedium,
@@ -455,108 +457,7 @@ fun AdvancedScreen(
         }
       }
 
-      // 4. ADB Power-User Command Lab
-      item {
-        Card(
-          shape = RoundedCornerShape(22.dp),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        ) {
-          Column(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Filled.Terminal,
-                  contentDescription = strings.adbLabTitle,
-                  tint = MaterialTheme.colorScheme.secondary,
-                  modifier = Modifier.size(20.dp),
-                )
-                Text(strings.adbLabTitle, style = MaterialTheme.typography.titleMedium)
-              }
-              Text(
-                text = strings.adbLabSubtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-
-            // Honest Android 14/15 limitation banner
-            Row(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .clip(RoundedCornerShape(14.dp))
-                  .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
-                  .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f),
-                    RoundedCornerShape(14.dp),
-                  )
-                  .padding(12.dp),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-              verticalAlignment = Alignment.Top,
-            ) {
-              Icon(
-                imageVector = Icons.Filled.WarningAmber,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(20.dp),
-              )
-              Text(
-                text = strings.adbModernWarning,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-            }
-
-            if (shizukuState.isExecuting) {
-              Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                  text = strings.shizukuRunningCmd,
-                  style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.primary,
-                )
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)))
-              }
-            }
-
-            if (shizukuState.lastOutput.isNotBlank()) {
-              ShizukuConsoleCard(
-                title = strings.shizukuConsoleTitle,
-                command = shizukuState.lastCommand,
-                output = shizukuState.lastOutput,
-                exitCode = shizukuState.lastExitCode,
-                clearDesc = strings.shizukuClearConsole,
-                onClear = onClearShizukuOutput,
-              )
-            }
-
-            val canRunViaShizuku =
-              shizukuState.isRunning && shizukuState.isPermissionGranted && !shizukuState.isExecuting
-
-            adbCommands.forEach { item ->
-              AdbCommandCard(
-                item = item,
-                copyLabel = strings.copyBtn,
-                runLabel = strings.shizukuRunBtn,
-                canRunViaShizuku = canRunViaShizuku,
-                onRun = { onRunShizukuCommand(item.command) },
-                onCopy = {
-                  copyToClipboard(context, item.title, item.command)
-                  onShowMessage(strings.copiedMsg)
-                },
-              )
-            }
-          }
-        }
-      }
-
-      // 5. GitHub Build & Release Info
+      // GitHub Build & Release Info
       item {
         Card(
           shape = RoundedCornerShape(22.dp),
@@ -603,6 +504,65 @@ fun AdvancedScreen(
 }
 
 @Composable
+private fun HubNavigationCard(
+  icon: ImageVector,
+  accent: Color,
+  title: String,
+  subtitle: String,
+  badgeText: String,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  Card(
+    shape = RoundedCornerShape(20.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+    modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().padding(16.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(accent.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(imageVector = icon, contentDescription = title, tint = accent, modifier = Modifier.size(24.dp))
+      }
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+          Text(
+            text = badgeText,
+            style = MaterialTheme.typography.labelSmall,
+            color = accent,
+            modifier =
+              Modifier.clip(RoundedCornerShape(6.dp))
+                .background(accent.copy(alpha = 0.14f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+          )
+        }
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
+@Composable
 private fun DiagnosticRow(
   label: String,
   value: String,
@@ -644,9 +604,7 @@ private fun AdvancedToggleRow(
   ) {
     Box(
       modifier =
-        Modifier.size(38.dp)
-          .clip(RoundedCornerShape(12.dp))
-          .background(iconTint.copy(alpha = 0.14f)),
+        Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(iconTint.copy(alpha = 0.14f)),
       contentAlignment = Alignment.Center,
     ) {
       Icon(imageVector = icon, contentDescription = title, tint = iconTint, modifier = Modifier.size(20.dp))
@@ -700,330 +658,118 @@ private fun ShortcutActionButton(
         Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
       }
       Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = title,
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
     }
   }
 }
 
 @Composable
-private fun ShizukuStatusCard(
+private fun DetectionEngineCard(
   strings: AppStrings,
-  shizukuState: ShizukuUiState,
-  onOpenOrInstall: () -> Unit,
-  onRequestPermission: () -> Unit,
-  onRefresh: () -> Unit,
+  monitorState: PrivacyMonitorState,
+  onReRegisterCallbacks: () -> Unit,
 ) {
-  val isReady = shizukuState.isRunning && shizukuState.isPermissionGranted
-  val accentColor =
-    when {
-      isReady -> MaterialTheme.colorScheme.primary
-      shizukuState.isRunning -> MaterialTheme.colorScheme.secondary
-      else -> MaterialTheme.colorScheme.tertiary
-    }
-  val statusLabel =
-    when {
-      isReady -> {
-        val uidSuffix = if (shizukuState.uid >= 0) " (UID ${shizukuState.uid})" else ""
-        "${strings.shizukuConnected}$uidSuffix"
-      }
-      shizukuState.isRunning -> strings.shizukuNeedPermission
-      shizukuState.isInstalled -> strings.shizukuStopped
-      else -> strings.shizukuNotInstalled
-    }
-
+  val caps = monitorState.reflectionCapabilities
   Card(
     shape = RoundedCornerShape(22.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(18.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Row(
-        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Box(
           modifier =
-            Modifier.size(44.dp)
-              .clip(RoundedCornerShape(13.dp))
-              .background(accentColor.copy(alpha = 0.16f)),
+            Modifier.size(40.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(MaterialTheme.colorScheme.tertiaryContainer),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
-            imageVector = Icons.Filled.Bolt,
-            contentDescription = strings.shizukuTitle,
-            tint = accentColor,
-            modifier = Modifier.size(24.dp),
+            imageVector = Icons.Filled.Sensors,
+            contentDescription = strings.detectionEngineTitle,
+            tint = MaterialTheme.colorScheme.tertiary,
           )
         }
         Column(modifier = Modifier.weight(1f)) {
+          Text(strings.detectionEngineTitle, style = MaterialTheme.typography.titleMedium)
           Text(
-            text = strings.shizukuTitle,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Text(
-            text = strings.shizukuSubtitle,
+            text = strings.detectionEngineSubtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        IconButton(
-          onClick = onRefresh,
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("shizuku_refresh_btn"),
-        ) {
-          Icon(
-            imageVector = Icons.Filled.Refresh,
-            contentDescription = strings.shizukuRefreshBtn,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
       }
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier =
-            Modifier.clip(RoundedCornerShape(50))
-              .background(accentColor.copy(alpha = 0.14f))
-              .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-          Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(accentColor))
-          Text(
-            text = statusLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = accentColor,
-          )
-        }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 
-        if (isReady) {
-          OutlinedButton(
-            onClick = onOpenOrInstall,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("shizuku_open_btn"),
-          ) {
-            Text(strings.shizukuOpenBtn, style = MaterialTheme.typography.labelMedium)
-          }
-        } else if (shizukuState.isRunning) {
-          Button(
-            onClick = onRequestPermission,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("shizuku_grant_btn"),
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor = accentColor,
-                contentColor = Color(0xFF061018),
-              ),
-          ) {
-            Text(strings.shizukuGrantBtn, fontWeight = FontWeight.Bold)
-          }
-        } else {
-          Button(
-            onClick = onOpenOrInstall,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("shizuku_action_btn"),
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor = accentColor,
-                contentColor = Color(0xFF061018),
-              ),
-          ) {
-            Text(
-              text =
-                if (shizukuState.isInstalled) strings.shizukuOpenBtn
-                else strings.shizukuInstallBtn,
-              fontWeight = FontWeight.Bold,
-            )
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun ShizukuConsoleCard(
-  title: String,
-  command: String,
-  output: String,
-  exitCode: Int?,
-  clearDesc: String,
-  onClear: () -> Unit,
-) {
-  val ok = exitCode == 0
-  val statusColor = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-  Column(
-    modifier =
-      Modifier.fillMaxWidth()
-        .clip(RoundedCornerShape(14.dp))
-        .background(Color(0xFF04080E))
-        .border(1.dp, statusColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-        .padding(12.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = statusColor)
-        if (exitCode != null) {
-          Text(
-            text = "exit $exitCode",
-            style = MaterialTheme.typography.labelSmall,
-            color = statusColor,
-            modifier =
-              Modifier.clip(RoundedCornerShape(6.dp))
-                .background(statusColor.copy(alpha = 0.14f))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-          )
-        }
-      }
-      IconButton(
-        onClick = onClear,
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("shizuku_clear_console_btn"),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.Close,
-          contentDescription = clearDesc,
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.size(18.dp),
-        )
-      }
-    }
-    if (command.isNotBlank()) {
-      Text(
-        text = "$ $command",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      DiagnosticRow(
+        label = strings.cameraSourceLabel,
+        value =
+          if (monitorState.detectedCameraClientPkg.isNotBlank())
+            "${monitorState.cameraSource.name} (${monitorState.detectedCameraClientPkg})"
+          else monitorState.cameraSource.name,
+        valueColor =
+          if (monitorState.isCameraActive) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
       )
-    }
-    Text(
-      text = output,
-      style = MaterialTheme.typography.labelSmall,
-      color = MaterialTheme.colorScheme.onSurface,
-    )
-  }
-}
-
-@Composable
-private fun AdbCommandCard(
-  item: AdbCommandItem,
-  copyLabel: String,
-  runLabel: String,
-  canRunViaShizuku: Boolean,
-  onRun: () -> Unit,
-  onCopy: () -> Unit,
-) {
-  val badgeColor =
-    if (item.isWarning) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
-  Column(
-    modifier =
-      Modifier.fillMaxWidth()
-        .clip(RoundedCornerShape(14.dp))
-        .background(Color(0xFF060B12))
-        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-        .padding(12.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Text(
-          text = item.title,
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(
-          text = item.badgeText,
-          style = MaterialTheme.typography.labelSmall,
-          color = badgeColor,
-          modifier =
-            Modifier.clip(RoundedCornerShape(6.dp))
-              .background(badgeColor.copy(alpha = 0.16f))
-              .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-      }
-      Text(
-        text = item.description,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      DiagnosticRow(
+        label = strings.micSourceLabel,
+        value =
+          if (monitorState.detectedMicClientPkg.isNotBlank())
+            "${monitorState.micSource.name} (${monitorState.detectedMicClientPkg})"
+          else monitorState.micSource.name,
+        valueColor =
+          if (monitorState.isMicActive) MaterialTheme.colorScheme.secondary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
       )
-    }
-
-    Box(
-      modifier =
-        Modifier.fillMaxWidth()
-          .clip(RoundedCornerShape(8.dp))
-          .background(MaterialTheme.colorScheme.surface)
-          .padding(horizontal = 10.dp, vertical = 8.dp)
-    ) {
-      Text(
-        text = item.command,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
+      DiagnosticRow(
+        label = strings.audioReflectionLabel,
+        value =
+          if (caps.audioPkgReflectionAvailable) strings.supportedLabel
+          else strings.restrictedLabel,
+        valueColor =
+          if (caps.audioPkgReflectionAvailable) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.secondary,
       )
-    }
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      FilledTonalButton(
-        onClick = onRun,
-        enabled = canRunViaShizuku,
-        modifier =
-          Modifier.weight(1f).minimumInteractiveComponentSize().testTag("run_${item.testTag}"),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        colors =
-          ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.primary,
-          ),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.PlayArrow,
-          contentDescription = runLabel,
-          modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(runLabel, style = MaterialTheme.typography.labelMedium)
-      }
+      DiagnosticRow(
+        label = strings.cameraPriorityHookLabel,
+        value =
+          if (caps.cameraPriorityHookAvailable) strings.supportedLabel
+          else strings.restrictedLabel,
+        valueColor =
+          if (caps.cameraPriorityHookAvailable) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      DiagnosticRow(
+        label = strings.callModeFallbackLabel,
+        value = if (monitorState.fallbackPollActive) strings.runningLabel else strings.supportedLabel,
+        valueColor =
+          if (monitorState.fallbackPollActive) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+      )
 
       OutlinedButton(
-        onClick = onCopy,
-        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag(item.testTag),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        onClick = onReRegisterCallbacks,
+        modifier =
+          Modifier.fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag("reregister_callbacks_btn"),
       ) {
         Icon(
-          imageVector = Icons.Filled.ContentCopy,
-          contentDescription = copyLabel,
-          modifier = Modifier.size(15.dp),
+          imageVector = Icons.Filled.Refresh,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
         )
-        Spacer(Modifier.width(4.dp))
-        Text(copyLabel, style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.width(6.dp))
+        Text(strings.reRegisterBtn)
       }
     }
   }
@@ -1033,7 +779,7 @@ private fun AdbCommandCard(
 @Composable
 private fun OemSurvivalCard(
   strings: AppStrings,
-  language: com.example.data.AppLanguage,
+  language: AppLanguage,
 ) {
   val context = LocalContext.current
   val detectedBrand = remember { OemHelper.detectCurrentBrand() }
@@ -1150,11 +896,6 @@ private fun OemSurvivalCard(
       }
     }
   }
-}
-
-private fun copyToClipboard(context: Context, label: String, text: String) {
-  val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-  clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
 private fun openSystemSettingsSafe(context: Context, primaryAction: String, fallbackAction: String) {

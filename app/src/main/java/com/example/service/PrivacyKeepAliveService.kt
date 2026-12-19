@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -25,6 +26,8 @@ import com.example.data.BootStateMirror
 import com.example.data.IndicatorPosition
 import com.example.data.IndicatorSettings
 import com.example.data.SettingsRepository
+import com.example.data.isPaused
+import com.example.data.shouldShowForPackage
 import com.example.monitor.PrivacyMonitorManager
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +52,12 @@ class PrivacyKeepAliveService : Service() {
     super.onCreate()
     explicitlyStopped = false
     createNotificationChannel()
-    startInForeground()
+    if (!startInForeground()) {
+      PrivacyMonitorManager.setKeepAliveRunning(false)
+      PrivacyWatchdogJobService.schedule(applicationContext)
+      stopSelf()
+      return
+    }
 
     PrivacyMonitorManager.ensureStarted(applicationContext)
     PrivacyMonitorManager.setKeepAliveRunning(true)
@@ -80,14 +88,19 @@ class PrivacyKeepAliveService : Service() {
             ensureOverlayAttached()
             val suppressForModernOs =
               settings.autoHideOnModernAndroid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val isPausedNow = settings.isPaused()
+            val allowedForApp =
+              settings.shouldShowForPackage(monitorState.currentForegroundPackage)
             val showCamera =
-              settings.cameraEnabled &&
+              !isPausedNow &&
+                settings.cameraEnabled &&
                 (monitorState.isTestCameraActive ||
-                  (!suppressForModernOs && monitorState.isCameraActive))
+                  (!suppressForModernOs && allowedForApp && monitorState.isCameraActive))
             val showMic =
-              settings.micEnabled &&
+              !isPausedNow &&
+                settings.micEnabled &&
                 (monitorState.isTestMicActive ||
-                  (!suppressForModernOs && monitorState.isMicActive))
+                  (!suppressForModernOs && allowedForApp && monitorState.isMicActive))
             updateOverlay(settings, showCamera, showMic)
           } else {
             removeOverlay()
@@ -95,20 +108,34 @@ class PrivacyKeepAliveService : Service() {
         }
     }
 
-    // Periodically sync overlay permission in case user granted it from Settings while service runs
+    // Periodically sync overlay permission and pause-timer expiration while service runs
     serviceScope.launch {
+      var wasPaused = currentSettings.isPaused()
       while (true) {
         delay(2500L)
         val canDraw = Settings.canDrawOverlays(this@PrivacyKeepAliveService)
-        if (canDraw != PrivacyMonitorManager.state.value.hasOverlayPermission) {
+        val nowPaused = currentSettings.isPaused()
+        val pauseExpired = wasPaused && !nowPaused
+        wasPaused = nowPaused
+        if (canDraw != PrivacyMonitorManager.state.value.hasOverlayPermission || pauseExpired) {
           PrivacyMonitorManager.setOverlayPermissionGranted(canDraw)
           if (canDraw && currentSettings.masterEnabled) {
             ensureOverlayAttached()
             val state = PrivacyMonitorManager.state.value
+            val suppressForModernOs =
+              currentSettings.autoHideOnModernAndroid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val allowedForApp =
+              currentSettings.shouldShowForPackage(state.currentForegroundPackage)
             updateOverlay(
               currentSettings,
-              currentSettings.cameraEnabled && (state.isCameraActive || state.isTestCameraActive),
-              currentSettings.micEnabled && (state.isMicActive || state.isTestMicActive),
+              !nowPaused &&
+                currentSettings.cameraEnabled &&
+                (state.isTestCameraActive ||
+                  (!suppressForModernOs && allowedForApp && state.isCameraActive)),
+              !nowPaused &&
+                currentSettings.micEnabled &&
+                (state.isTestMicActive ||
+                  (!suppressForModernOs && allowedForApp && state.isMicActive)),
             )
           } else if (!canDraw) {
             removeOverlay()
@@ -119,7 +146,12 @@ class PrivacyKeepAliveService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    startInForeground()
+    if (!startInForeground()) {
+      PrivacyMonitorManager.setKeepAliveRunning(false)
+      PrivacyWatchdogJobService.schedule(applicationContext)
+      stopSelf()
+      return START_NOT_STICKY
+    }
     PrivacyMonitorManager.ensureStarted(applicationContext)
     PrivacyMonitorManager.setKeepAliveRunning(true)
     return START_STICKY
@@ -175,16 +207,23 @@ class PrivacyKeepAliveService : Service() {
     } catch (_: Throwable) {}
   }
 
-  private fun startInForeground() {
-    val notification = buildNotification()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      startForeground(
-        NOTIFICATION_ID,
-        notification,
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-      )
-    } else {
-      startForeground(NOTIFICATION_ID, notification)
+  private fun startInForeground(): Boolean {
+    return try {
+      val notification = buildNotification()
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        startForeground(
+          NOTIFICATION_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+        )
+      } else {
+        startForeground(NOTIFICATION_ID, notification)
+      }
+      true
+    } catch (_: Throwable) {
+      // Android 14–16 may throw ForegroundServiceStartNotAllowedException or SecurityException
+      // when started from restricted background contexts. Fail softly without crashing.
+      false
     }
   }
 
@@ -256,9 +295,27 @@ class PrivacyKeepAliveService : Service() {
           WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
           WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,
-      )
+      ).apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+          fitInsetsTypes = 0
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+      }
 
-    val view = IndicatorOverlayView(this)
+    val view =
+      IndicatorOverlayView(this).apply {
+        contentDescription = "Privacy indicator. Tap to open Privacy Controls"
+        isClickable = true
+        setOnClickListener {
+          if (currentSettings.tapOverlayOpensPrivacy) {
+            IndicatorOverlayView.openPrivacyControls(this@PrivacyKeepAliveService)
+          }
+        }
+      }
     try {
       wm.addView(view, params)
       overlayView = view
@@ -287,7 +344,20 @@ class PrivacyKeepAliveService : Service() {
       if (settings.position == IndicatorPosition.TOP_CENTER) 0 else dpToPx(settings.horizontalOffsetDp)
     params.y = dpToPx(settings.verticalOffsetDp + 24f)
 
-    view.update(settings, showCamera, showMic)
+    val makeTouchable = settings.tapOverlayOpensPrivacy && (showCamera || showMic)
+    params.flags =
+      if (makeTouchable) {
+        params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+      } else {
+        params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+      }
+    view.isClickable = makeTouchable
+
+    val isLandscape =
+      resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val compactFullscreen = settings.autoDimInFullscreen && isLandscape
+
+    view.update(settings, showCamera, showMic, compactFullscreen)
     try {
       if (view.isAttachedToWindow) {
         wm.updateViewLayout(view, params)
